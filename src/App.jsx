@@ -6,6 +6,7 @@ import Sales from "./pages/Sales";
 import Materials from "./pages/Materials";
 import Ledger from "./pages/Ledger";
 import Quote from "./pages/Quote";
+import Visits from "./pages/Visits";
 
 const TABS = [
   { key: "home", label: "홈" },
@@ -13,6 +14,7 @@ const TABS = [
   { key: "materials", label: "재료비관리" },
   { key: "ledger", label: "가계부" },
   { key: "quote", label: "견적" },
+  { key: "visits", label: "방문예정" },
 ];
 
 export default function App() {
@@ -64,6 +66,7 @@ export default function App() {
       {tab === "materials" && <Materials user={user} />}
       {tab === "ledger" && <Ledger user={user} />}
       {tab === "quote" && <Quote user={user} />}
+      {tab === "visits" && <Visits user={user} />}
     </>
   );
 }
