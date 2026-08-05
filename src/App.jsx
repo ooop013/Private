@@ -21,6 +21,7 @@ export default function App() {
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState("home");
+  const [salesRequest, setSalesRequest] = useState(null);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -47,7 +48,10 @@ export default function App() {
             <button
               key={t.key}
               className={`tab ${tab === t.key ? "active" : ""}`}
-              onClick={() => setTab(t.key)}
+              onClick={() => {
+                if (t.key === "sales") setSalesRequest(null);
+                setTab(t.key);
+              }}
             >
               {t.label}
             </button>
@@ -61,8 +65,24 @@ export default function App() {
         </div>
       </header>
 
-      {tab === "home" && <Dashboard user={user} />}
-      {tab === "sales" && <Sales user={user} />}
+      {tab === "home" && (
+        <Dashboard
+          user={user}
+          onOpenPending={(pendingDate) => {
+            setSalesRequest({ key: Date.now(), date: pendingDate, filter: "pending" });
+            setTab("sales");
+          }}
+        />
+      )}
+      {tab === "sales" && (
+        <Sales
+          key={salesRequest?.key ?? "sales"}
+          user={user}
+          initialDate={salesRequest?.date}
+          initialFilter={salesRequest?.filter}
+          focusPending={Boolean(salesRequest)}
+        />
+      )}
       {tab === "materials" && <Materials user={user} />}
       {tab === "ledger" && <Ledger user={user} />}
       {tab === "quote" && <Quote user={user} />}

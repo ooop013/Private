@@ -19,7 +19,11 @@ export default function Parts({ user }) {
     setRules(r.data ?? []);
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    // Supabase의 외부 데이터를 화면 진입 시 동기화한다.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    load();
+  }, [load]);
 
   const setForm = (patch) => setModal((m) => ({ ...m, form: { ...m.form, ...patch } }));
 

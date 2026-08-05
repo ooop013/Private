@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "../../../lib/supabase";
+import { onEnter } from "../../../lib/utils";
 
 function MenuTable({ title, table, rows, onChange }) {
   const [newName, setNewName] = useState("");
@@ -51,7 +52,7 @@ function MenuTable({ title, table, rows, onChange }) {
                   type="number"
                   defaultValue={r.price}
                   onBlur={(e) => updatePrice(r, e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && e.target.blur()}
+                  onKeyDown={(e) => onEnter(e, () => e.currentTarget.blur())}
                 />
               </td>
               <td className="r"><button className="btn sm danger" onClick={() => remove(r)}>삭제</button></td>
@@ -63,7 +64,7 @@ function MenuTable({ title, table, rows, onChange }) {
         <input className="input" placeholder="새 항목 이름"
           value={newName}
           onChange={(e) => setNewName(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && add()} />
+          onKeyDown={(e) => onEnter(e, add)} />
         <button className="btn primary" onClick={add}>추가</button>
       </div>
     </div>
@@ -83,7 +84,11 @@ export default function Menus({ user }) {
     setAddonMenus(a.data ?? []);
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    // Supabase의 외부 데이터를 화면 진입 시 동기화한다.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    load();
+  }, [load]);
 
   return (
     <div>

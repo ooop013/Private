@@ -66,7 +66,11 @@ export default function Accounts({ user }) {
     setRows(data ?? []);
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    // Supabase의 외부 데이터를 화면 진입 시 동기화한다.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    load();
+  }, [load]);
 
   function openNew(type) {
     setModal({ mode: "new", type, form: emptyForm(type) });

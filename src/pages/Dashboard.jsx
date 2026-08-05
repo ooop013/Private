@@ -4,9 +4,11 @@ import {
 } from "recharts";
 import { supabase } from "../lib/supabase";
 import { MonthNav } from "../components/Ui";
-import { daysInMonth, monthRange, num, thisMonth, won } from "../lib/utils";
+import {
+  daysInMonth, monthRange, num, salePayments, settledPaymentAmount, thisMonth, won,
+} from "../lib/utils";
 
-export default function Dashboard() {
+export default function Dashboard({ onOpenPending }) {
   const [ym, setYm] = useState(thisMonth());
   const [sales, setSales] = useState([]);
   const [expenses, setExpenses] = useState([]);
@@ -21,23 +23,31 @@ export default function Dashboard() {
     setExpenses(e.data ?? []);
   }, [ym]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    // Supabase의 외부 데이터를 화면 진입 및 월 변경 시 동기화한다.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    load();
+  }, [load]);
 
   const stat = useMemo(() => {
     const sum = (arr, f) => arr.reduce((a, r) => a + Number(f(r) ?? 0), 0);
-    const card = sales.filter((r) => r.payment_method === "card");
-    const cash = sales.filter((r) => r.payment_method === "cash");
-    const settled = card.filter((r) => r.net_amount != null);
-    const pending = card.filter((r) => r.net_amount == null);
+    const payments = sales.flatMap((sale) => salePayments(sale).map((payment) => ({
+      ...payment,
+      sale_date: sale.sale_date,
+    })));
+    const card = payments.filter((payment) => payment.method === "card");
+    const cash = payments.filter((payment) => payment.method === "cash");
+    const settled = card.filter((payment) => payment.net_amount != null);
+    const pending = card.filter((payment) => payment.net_amount == null);
 
-    const cardGross = sum(card, (r) => r.amount);
-    const cashSum = sum(cash, (r) => r.amount);
+    const cardGross = sum(card, (payment) => payment.amount);
+    const cashSum = sum(cash, (payment) => payment.amount);
     // 실수령 기준 매출: 현금 + 카드 정산액(미정산 건은 결제금액으로 임시 집계)
     const netRevenue =
-      cashSum + sum(settled, (r) => r.net_amount) + sum(pending, (r) => r.amount);
-    const fee = sum(settled, (r) => r.amount - r.net_amount);
-    const feeRate = sum(settled, (r) => r.amount) > 0
-      ? (fee / sum(settled, (r) => r.amount)) * 100
+      cashSum + sum(settled, settledPaymentAmount) + sum(pending, (payment) => payment.amount);
+    const fee = sum(settled, (payment) => payment.amount - payment.net_amount);
+    const feeRate = sum(settled, (payment) => payment.amount) > 0
+      ? (fee / sum(settled, (payment) => payment.amount)) * 100
       : 0;
 
     const material = sum(expenses.filter((x) => x.kind === "material"), (r) => r.amount);
@@ -53,7 +63,8 @@ export default function Dashboard() {
       fee,
       feeRate,
       pendingCnt: pending.length,
-      pendingAmt: sum(pending, (r) => r.amount),
+      pendingAmt: sum(pending, (payment) => payment.amount),
+      pendingDate: pending.map((payment) => payment.sale_date).sort()[0] ?? null,
       material,
       ledgerExpense,
       ledgerIncome,
@@ -66,7 +77,10 @@ export default function Dashboard() {
     const arr = Array.from({ length: n }, (_, i) => ({ day: `${i + 1}`, 카드: 0, 현금: 0 }));
     for (const r of sales) {
       const d = Number(r.sale_date.slice(8, 10)) - 1;
-      if (arr[d]) arr[d][r.payment_method === "card" ? "카드" : "현금"] += Number(r.amount);
+      if (!arr[d]) continue;
+      for (const payment of salePayments(r)) {
+        arr[d][payment.method === "card" ? "카드" : "현금"] += Number(payment.amount);
+      }
     }
     for (const row of arr) row.총합 = row.카드 + row.현금;
     return arr;
@@ -117,7 +131,18 @@ export default function Dashboard() {
           <div className="value warn">{won(stat.fee)}</div>
           <div className="sub">실효 수수료율 {stat.feeRate.toFixed(2)}% (정산 완료분 기준)</div>
         </div>
-        <div className="stat-card">
+        <div
+          className={`stat-card ${stat.pendingCnt > 0 ? "clickable" : ""}`}
+          role={stat.pendingCnt > 0 ? "button" : undefined}
+          tabIndex={stat.pendingCnt > 0 ? 0 : undefined}
+          onClick={() => stat.pendingCnt > 0 && onOpenPending?.(stat.pendingDate)}
+          onKeyDown={(event) => {
+            if (stat.pendingCnt > 0 && (event.key === "Enter" || event.key === " ")) {
+              event.preventDefault();
+              onOpenPending?.(stat.pendingDate);
+            }
+          }}
+        >
           <div className="label">정산대기 카드</div>
           <div className="value">{stat.pendingCnt}건</div>
           <div className="sub">{won(stat.pendingAmt)} · 매출관리 탭에서 정산액 입력</div>

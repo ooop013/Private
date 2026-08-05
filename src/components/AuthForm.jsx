@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { supabase } from "../lib/supabase";
+import { onEnter } from "../lib/utils";
 
 export default function AuthForm() {
   const [mode, setMode] = useState("login"); // login | signup
@@ -10,6 +11,7 @@ export default function AuthForm() {
   const [busy, setBusy] = useState(false);
 
   async function submit() {
+    if (busy) return;
     setError("");
     setInfo("");
     setBusy(true);
@@ -46,7 +48,7 @@ export default function AuthForm() {
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && submit()}
+            onKeyDown={(e) => onEnter(e, submit)}
             placeholder="6자 이상"
           />
         </div>

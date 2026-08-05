@@ -51,3 +51,36 @@ export const settledAmount = (r) =>
   r.payment_method === "card" && r.net_amount != null
     ? Number(r.net_amount)
     : Number(r.amount);
+
+// Enter 반복 입력과 한글 IME 조합 중 발생하는 중복 실행을 막는다.
+export function onEnter(event, action) {
+  if (
+    event.key !== "Enter" ||
+    event.repeat ||
+    event.nativeEvent?.isComposing ||
+    event.keyCode === 229
+  ) return;
+  event.preventDefault();
+  action();
+}
+
+// 분할결제 데이터가 없는 기존 매출도 하나의 결제 항목으로 정규화한다.
+export function salePayments(sale) {
+  if (Array.isArray(sale.payment_splits) && sale.payment_splits.length > 0) {
+    return sale.payment_splits.map((payment) => ({
+      method: payment.method === "cash" ? "cash" : "card",
+      amount: Number(payment.amount) || 0,
+      net_amount: payment.net_amount == null ? null : Number(payment.net_amount),
+    }));
+  }
+  return [{
+    method: sale.payment_method === "cash" ? "cash" : "card",
+    amount: Number(sale.amount) || 0,
+    net_amount: sale.net_amount == null ? null : Number(sale.net_amount),
+  }];
+}
+
+export const settledPaymentAmount = (payment) =>
+  payment.method === "card" && payment.net_amount != null
+    ? Number(payment.net_amount)
+    : Number(payment.amount);

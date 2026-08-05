@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "../../../lib/supabase";
+import { onEnter } from "../../../lib/utils";
 
 export default function Rules({ user }) {
   const [rules, setRules] = useState([]);
@@ -16,7 +17,11 @@ export default function Rules({ user }) {
     setTiers(t.data ?? []);
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    // Supabase의 외부 데이터를 화면 진입 시 동기화한다.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    load();
+  }, [load]);
 
   async function addRule() {
     const name = newRuleName.trim();
@@ -69,7 +74,7 @@ export default function Rules({ user }) {
           <input className="input" placeholder="새 규칙 이름 (예: 대형파츠)"
             value={newRuleName}
             onChange={(e) => setNewRuleName(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && addRule()} />
+            onKeyDown={(e) => onEnter(e, addRule)} />
           <button className="btn primary" onClick={addRule}>규칙 추가</button>
         </div>
       </div>
@@ -108,7 +113,7 @@ export default function Rules({ user }) {
                         type="number"
                         defaultValue={t.price}
                         onBlur={(e) => updateTierPrice(t, e.target.value)}
-                        onKeyDown={(e) => e.key === "Enter" && e.target.blur()}
+                        onKeyDown={(e) => onEnter(e, () => e.currentTarget.blur())}
                       />
                     </td>
                     <td className="r"><button className="btn sm danger" onClick={() => removeTier(t)}>삭제</button></td>

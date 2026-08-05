@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "../../lib/supabase";
 import { Modal, MonthNav } from "../../components/Ui";
-import { monthRange, thisMonth, today, won } from "../../lib/utils";
+import { monthRange, onEnter, thisMonth, today, won } from "../../lib/utils";
 
 const EMPTY = {
   entry_type: "expense",
@@ -30,6 +30,7 @@ export default function Transactions({ user }) {
   const [newBudget, setNewBudget] = useState("");
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState({ entryType: "all", major: "", minor: "" });
+  const [lastEntryDate, setLastEntryDate] = useState(today());
 
   const loadCats = useCallback(async () => {
     const { data } = await supabase.from("ledger_categories").select("*").order("created_at");
@@ -275,7 +276,7 @@ export default function Transactions({ user }) {
         </button>
         <button
           className="btn primary"
-          onClick={() => setModal({ mode: "new", form: { ...EMPTY, expense_date: today() } })}
+          onClick={() => setModal({ mode: "new", form: { ...EMPTY, expense_date: lastEntryDate } })}
         >
           + 내역 등록
         </button>
@@ -318,7 +319,7 @@ export default function Transactions({ user }) {
                     type="number"
                     defaultValue={b.monthly_amount}
                     onBlur={(e) => updateBudgetAmount(b, e.target.value)}
-                    onKeyDown={(e) => e.key === "Enter" && e.target.blur()}
+                    onKeyDown={(e) => onEnter(e, () => e.currentTarget.blur())}
                   />
                 </div>
                 <div className="budget-bar"><div className="fill" style={{ width: `${pct}%` }} /></div>
@@ -449,7 +450,7 @@ export default function Transactions({ user }) {
             <input className="input" placeholder="새 대분류 (예: 교통비, 식비)"
               value={newMajor}
               onChange={(e) => setNewMajor(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && addCat(null, newMajor, () => setNewMajor(""))} />
+              onKeyDown={(e) => onEnter(e, () => addCat(null, newMajor, () => setNewMajor("")))} />
             <button className="btn primary" onClick={() => addCat(null, newMajor, () => setNewMajor(""))}>
               추가
             </button>
@@ -471,7 +472,7 @@ export default function Transactions({ user }) {
                 <input className="input" placeholder="새 중분류 (예: 택시비, 배달)"
                   value={newMinor}
                   onChange={(e) => setNewMinor(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && addCat(selMajor.id, newMinor, () => setNewMinor(""))} />
+                  onKeyDown={(e) => onEnter(e, () => addCat(selMajor.id, newMinor, () => setNewMinor("")))} />
                 <button className="btn primary"
                   onClick={() => addCat(selMajor.id, newMinor, () => setNewMinor(""))}>
                   추가
@@ -495,7 +496,7 @@ export default function Transactions({ user }) {
               <input className="input" placeholder="예: 용돈, 고정비, 생활비"
                 value={newBudget}
                 onChange={(e) => setNewBudget(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && addBudget()} />
+                onKeyDown={(e) => onEnter(e, addBudget)} />
               <button className="btn primary" onClick={addBudget}>추가</button>
             </div>
           </div>
@@ -532,7 +533,10 @@ export default function Transactions({ user }) {
           <div className="field">
             <label>날짜</label>
             <input className="input" type="date" value={modal.form.expense_date}
-              onChange={(e) => setForm({ expense_date: e.target.value })} />
+              onChange={(e) => {
+                setForm({ expense_date: e.target.value });
+                if (modal.mode === "new" && e.target.value) setLastEntryDate(e.target.value);
+              }} />
           </div>
 
           {!isTransfer && (

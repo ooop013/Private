@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "../../../lib/supabase";
+import { onEnter } from "../../../lib/utils";
 
 export default function Discounts({ user }) {
   const [rows, setRows] = useState([]);
@@ -11,7 +12,11 @@ export default function Discounts({ user }) {
     setRows(data ?? []);
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    // Supabase의 외부 데이터를 화면 진입 시 동기화한다.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    load();
+  }, [load]);
 
   async function add() {
     if (!label.trim() || percent === "") return alert("이름과 할인율을 입력하세요.");
@@ -66,7 +71,7 @@ export default function Discounts({ user }) {
                     type="number"
                     defaultValue={r.percent}
                     onBlur={(e) => updatePercent(r, e.target.value)}
-                    onKeyDown={(e) => e.key === "Enter" && e.target.blur()}
+                    onKeyDown={(e) => onEnter(e, () => e.currentTarget.blur())}
                   />
                 </td>
                 <td className="r"><button className="btn sm danger" onClick={() => remove(r)}>삭제</button></td>

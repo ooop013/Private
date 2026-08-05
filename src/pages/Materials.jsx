@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "../lib/supabase";
 import { Modal, MonthNav } from "../components/Ui";
-import { monthRange, thisMonth, today, won } from "../lib/utils";
+import { monthRange, onEnter, thisMonth, today, won } from "../lib/utils";
 
 const EMPTY = { expense_date: "", category: "", amount: "", memo: "", file: null };
 
@@ -37,7 +37,12 @@ export default function Materials({ user }) {
     setRows(data ?? []);
   }, [ym]);
 
-  useEffect(() => { load(); loadCats(); }, [load, loadCats]);
+  useEffect(() => {
+    // Supabase의 외부 데이터를 화면 진입 및 월 변경 시 동기화한다.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    load();
+    loadCats();
+  }, [load, loadCats]);
 
   const total = useMemo(() => rows.reduce((a, r) => a + Number(r.amount), 0), [rows]);
   const setForm = (patch) => setModal((m) => ({ ...m, form: { ...m.form, ...patch } }));
@@ -259,7 +264,7 @@ export default function Materials({ user }) {
               <input className="input" placeholder="예: 원두, 유제품, 포장재"
                 value={newCat}
                 onChange={(e) => setNewCat(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && addCat()} />
+                onKeyDown={(e) => onEnter(e, addCat)} />
               <button className="btn primary" onClick={addCat}>추가</button>
             </div>
           </div>

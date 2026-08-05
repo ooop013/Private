@@ -1,17 +1,28 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "../lib/supabase";
 import { DayNav, Modal } from "../components/Ui";
-import { settledAmount, today, won } from "../lib/utils";
+import { salePayments, settledPaymentAmount, today, won } from "../lib/utils";
 
-const EMPTY = { sale_date: "", payment_method: "card", amount: "", net_amount: "", memo: "" };
+const EMPTY = {
+  sale_date: "",
+  payment_method: "card",
+  amount: "",
+  net_amount: "",
+  memo: "",
+  split_payment: false,
+  splits: [],
+};
+const EMPTY_SPLIT = (method = "card") => ({ method, amount: "", net_amount: "" });
 
-export default function Sales({ user }) {
-  const [date, setDate] = useState(today());
+export default function Sales({ user, initialDate, initialFilter = "all", focusPending = false }) {
+  const [date, setDate] = useState(initialDate ?? today());
   const [rows, setRows] = useState([]);
-  const [filter, setFilter] = useState("all"); // all | card | cash | pending
+  const [filter, setFilter] = useState(initialFilter); // all | card | cash | pending
   const [modal, setModal] = useState(null);
   const [settleInput, setSettleInput] = useState({});
   const [busy, setBusy] = useState(false);
+  const savingRef = useRef(false);
+  const settlingRef = useRef(new Set());
 
   const load = useCallback(async () => {
     const { data, error } = await supabase
@@ -22,79 +33,146 @@ export default function Sales({ user }) {
     if (!error) setRows(data ?? []);
   }, [date]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    // Supabase의 외부 데이터를 화면 진입 및 날짜 변경 시 동기화한다.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    load();
+  }, [load]);
+
+  useEffect(() => {
+    if (!focusPending || filter !== "pending" || rows.length === 0) return;
+    requestAnimationFrame(() => document.querySelector("[data-settlement-input]")?.focus());
+  }, [focusPending, filter, rows]);
 
   const view = useMemo(() => {
-    if (filter === "card") return rows.filter((r) => r.payment_method === "card");
-    if (filter === "cash") return rows.filter((r) => r.payment_method === "cash");
+    if (filter === "card") return rows.filter((r) => salePayments(r).some((p) => p.method === "card"));
+    if (filter === "cash") return rows.filter((r) => salePayments(r).some((p) => p.method === "cash"));
     if (filter === "pending")
-      return rows.filter((r) => r.payment_method === "card" && r.net_amount == null);
+      return rows.filter((r) => salePayments(r).some((p) => p.method === "card" && p.net_amount == null));
     return rows;
   }, [rows, filter]);
 
   const stat = useMemo(() => {
     const sum = (arr, f) => arr.reduce((a, r) => a + Number(f(r) ?? 0), 0);
-    const card = rows.filter((r) => r.payment_method === "card");
-    const cash = rows.filter((r) => r.payment_method === "cash");
-    const settled = card.filter((r) => r.net_amount != null);
-    const pending = card.filter((r) => r.net_amount == null);
-    const cardNet = sum(card, settledAmount);   // 정산 기준 (미정산은 결제금액 임시)
-    const cashSum = sum(cash, (r) => r.amount);
+    const payments = rows.flatMap(salePayments);
+    const card = payments.filter((payment) => payment.method === "card");
+    const cash = payments.filter((payment) => payment.method === "cash");
+    const settled = card.filter((payment) => payment.net_amount != null);
+    const pending = card.filter((payment) => payment.net_amount == null);
+    const cardNet = sum(card, settledPaymentAmount); // 정산 기준 (미정산은 결제금액 임시)
+    const cashSum = sum(cash, (payment) => payment.amount);
     return {
       totalNet: cardNet + cashSum,              // 총매출 (정산 기준)
-      totalGross: sum(rows, (r) => r.amount),   // 참고: 결제 기준
+      totalGross: sum(payments, (payment) => payment.amount),
       cardNet,
-      cardGross: sum(card, (r) => r.amount),
+      cardGross: sum(card, (payment) => payment.amount),
       cash: cashSum,
-      fee: sum(settled, (r) => r.amount - r.net_amount),
+      fee: sum(settled, (payment) => payment.amount - payment.net_amount),
       pendingCnt: pending.length,
-      pendingAmt: sum(pending, (r) => r.amount),
+      pendingAmt: sum(pending, (payment) => payment.amount),
     };
   }, [rows]);
 
   function openNew() {
-    setModal({ mode: "new", form: { ...EMPTY, sale_date: date } });
+    setModal({ mode: "new", wasSplit: false, form: { ...EMPTY, sale_date: date } });
   }
   function openEdit(r) {
+    const payments = salePayments(r);
+    const isSplit = Array.isArray(r.payment_splits) && r.payment_splits.length > 1;
     setModal({
       mode: "edit",
       id: r.id,
+      wasSplit: isSplit,
       form: {
         sale_date: r.sale_date,
         payment_method: r.payment_method,
         amount: String(r.amount),
         net_amount: r.net_amount == null ? "" : String(r.net_amount),
         memo: r.memo ?? "",
+        split_payment: isSplit,
+        splits: isSplit ? payments.map((payment) => ({
+          method: payment.method,
+          amount: String(payment.amount),
+          net_amount: payment.net_amount == null ? "" : String(payment.net_amount),
+        })) : [],
       },
     });
   }
   const setForm = (patch) => setModal((m) => ({ ...m, form: { ...m.form, ...patch } }));
+  const updateSplit = (index, patch) => setModal((current) => ({
+    ...current,
+    form: {
+      ...current.form,
+      splits: current.form.splits.map((split, splitIndex) =>
+        splitIndex === index ? { ...split, ...patch } : split
+      ),
+    },
+  }));
 
   async function save() {
+    if (savingRef.current) return;
     const f = modal.form;
-    if (!f.sale_date || !f.amount) return alert("날짜와 금액을 입력하세요.");
+    if (!f.sale_date) return alert("날짜를 입력하세요.");
+    let payments;
+    if (f.split_payment) {
+      payments = f.splits
+        .filter((split) => split.amount !== "")
+        .map((split) => ({
+          method: split.method,
+          amount: Number(split.amount),
+          net_amount: split.method === "card" && split.net_amount !== ""
+            ? Number(split.net_amount)
+            : null,
+        }));
+      if (payments.length < 2 || payments.some((payment) => payment.amount <= 0)) {
+        return alert("분할결제 금액을 두 개 이상 입력하세요.");
+      }
+    } else {
+      if (!f.amount || Number(f.amount) <= 0) return alert("결제금액을 입력하세요.");
+      payments = [{
+        method: f.payment_method,
+        amount: Number(f.amount),
+        net_amount: f.payment_method === "card" && f.net_amount !== ""
+          ? Number(f.net_amount)
+          : null,
+      }];
+    }
+
+    const totalAmount = payments.reduce((sum, payment) => sum + payment.amount, 0);
     const payload = {
       sale_date: f.sale_date,
-      payment_method: f.payment_method,
-      amount: Number(f.amount),
-      net_amount:
-        f.payment_method === "card" && f.net_amount !== "" ? Number(f.net_amount) : null,
+      payment_method: payments[0].method,
+      amount: totalAmount,
+      net_amount: f.split_payment ? null : payments[0].net_amount,
       memo: f.memo || null,
     };
+    if (f.split_payment) payload.payment_splits = payments;
+    else if (modal.wasSplit) payload.payment_splits = null;
+    savingRef.current = true;
     setBusy(true);
-    const q =
-      modal.mode === "new"
+    try {
+      const q = modal.mode === "new"
         ? supabase.from("sales").insert({ ...payload, user_id: user.id })
         : supabase.from("sales").update(payload).eq("id", modal.id);
-    const { error } = await q;
-    setBusy(false);
-    if (error) return alert("저장 실패: " + error.message);
-    if (modal.mode === "new") {
-      setForm({ amount: "", net_amount: "", memo: "" });
-    } else {
-      setModal(null);
+      const { error } = await q;
+      if (error) return alert("저장 실패: " + error.message);
+      if (modal.mode === "new") {
+        setForm({
+          amount: "",
+          net_amount: "",
+          memo: "",
+          splits: f.split_payment
+            ? f.splits.map((split) => ({ ...split, amount: "", net_amount: "" }))
+            : [],
+        });
+      } else {
+        setModal(null);
+      }
+      load();
+    } finally {
+      savingRef.current = false;
+      setBusy(false);
     }
-    load();
   }
 
   async function remove(id) {
@@ -104,16 +182,28 @@ export default function Sales({ user }) {
     load();
   }
 
-  async function settle(r) {
-    const v = settleInput[r.id];
+  async function settle(r, paymentIndex = 0) {
+    const inputKey = `${r.id}:${paymentIndex}`;
+    if (settlingRef.current.has(inputKey)) return;
+    const v = settleInput[inputKey];
     if (v == null || v === "") return;
-    const { error } = await supabase
-      .from("sales")
-      .update({ net_amount: Number(v) })
-      .eq("id", r.id);
-    if (error) return alert("저장 실패: " + error.message);
-    setSettleInput((s) => ({ ...s, [r.id]: "" }));
-    load();
+    settlingRef.current.add(inputKey);
+    try {
+      const isSplit = Array.isArray(r.payment_splits) && r.payment_splits.length > 0;
+      const payload = isSplit
+        ? {
+          payment_splits: salePayments(r).map((payment, index) =>
+            index === paymentIndex ? { ...payment, net_amount: Number(v) } : payment
+          ),
+        }
+        : { net_amount: Number(v) };
+      const { error } = await supabase.from("sales").update(payload).eq("id", r.id);
+      if (error) return alert("저장 실패: " + error.message);
+      setSettleInput((state) => ({ ...state, [inputKey]: "" }));
+      load();
+    } finally {
+      settlingRef.current.delete(inputKey);
+    }
   }
 
   const isCard = modal?.form.payment_method === "card";
@@ -175,46 +265,74 @@ export default function Sales({ user }) {
               <tr><td colSpan={7} className="empty">{date} 매출이 없습니다. ‘매출 등록’으로 추가하세요.</td></tr>
             )}
             {view.map((r) => {
-              const pending = r.payment_method === "card" && r.net_amount == null;
-              const fee = r.payment_method === "card" && r.net_amount != null
-                ? r.amount - r.net_amount
-                : null;
+              const payments = salePayments(r);
               return (
                 <tr key={r.id}>
                   <td>
-                    <span className={`badge ${r.payment_method}`}>
-                      {r.payment_method === "card" ? "카드" : "현금"}
-                    </span>
+                    <div className="payment-stack">
+                      {payments.map((payment, index) => (
+                        <span className={`badge ${payment.method}`} key={index}>
+                          {payment.method === "card" ? "카드" : "현금"}
+                        </span>
+                      ))}
+                    </div>
                   </td>
-                  <td className="r">{won(r.amount)}</td>
                   <td className="r">
-                    {r.payment_method === "cash" ? (
-                      <span className="muted">—</span>
-                    ) : pending ? (
-                      <span style={{ display: "inline-flex", gap: 6 }}>
-                        <input
-                          className="input sm r"
-                          type="number"
-                          placeholder="정산액 입력"
-                          value={settleInput[r.id] ?? ""}
-                          onChange={(e) => setSettleInput((s) => ({ ...s, [r.id]: e.target.value }))}
-                          onKeyDown={(e) => e.key === "Enter" && settle(r)}
-                        />
-                        <button className="btn sm" onClick={() => settle(r)}>저장</button>
-                      </span>
-                    ) : (
-                      won(r.net_amount)
-                    )}
+                    <div className="payment-stack align-right">
+                      {payments.map((payment, index) => <span key={index}>{won(payment.amount)}</span>)}
+                      {payments.length > 1 && <strong className="payment-total">합계 {won(r.amount)}</strong>}
+                    </div>
                   </td>
-                  <td className="r">{fee == null ? <span className="muted">—</span> : won(fee)}</td>
+                  <td className="r">
+                    <div className="payment-stack align-right">
+                      {payments.map((payment, index) => {
+                        if (payment.method === "cash") return <span className="muted" key={index}>—</span>;
+                        if (payment.net_amount != null) return <span key={index}>{won(payment.net_amount)}</span>;
+                        const inputKey = `${r.id}:${index}`;
+                        return (
+                          <form className="settlement-form" key={index} onSubmit={(event) => {
+                            event.preventDefault();
+                            settle(r, index);
+                          }}>
+                            <input
+                              className="input sm r"
+                              data-settlement-input
+                              type="number"
+                              inputMode="numeric"
+                              placeholder="정산액 입력"
+                              value={settleInput[inputKey] ?? ""}
+                              onChange={(event) => setSettleInput((state) => ({
+                                ...state,
+                                [inputKey]: event.target.value,
+                              }))}
+                            />
+                            <button className="btn sm" type="submit">저장</button>
+                          </form>
+                        );
+                      })}
+                    </div>
+                  </td>
+                  <td className="r">
+                    <div className="payment-stack align-right">
+                      {payments.map((payment, index) => {
+                        const fee = payment.method === "card" && payment.net_amount != null
+                          ? payment.amount - payment.net_amount
+                          : null;
+                        return <span key={index}>{fee == null ? <span className="muted">—</span> : won(fee)}</span>;
+                      })}
+                    </div>
+                  </td>
                   <td>
-                    {r.payment_method === "card" ? (
-                      <span className={`badge ${pending ? "pending" : "done"}`}>
-                        {pending ? "정산대기" : "정산완료"}
-                      </span>
-                    ) : (
-                      <span className="badge done">완료</span>
-                    )}
+                    <div className="payment-stack">
+                      {payments.map((payment, index) => {
+                        const pending = payment.method === "card" && payment.net_amount == null;
+                        return (
+                          <span className={`badge ${pending ? "pending" : "done"}`} key={index}>
+                            {pending ? "정산대기" : "완료"}
+                          </span>
+                        );
+                      })}
+                    </div>
                   </td>
                   <td className="muted">{r.memo}</td>
                   <td className="r" style={{ whiteSpace: "nowrap" }}>
@@ -233,36 +351,97 @@ export default function Sales({ user }) {
           title={modal.mode === "new" ? "매출 등록" : "매출 수정"}
           onClose={() => setModal(null)}
         >
+          <form onSubmit={(event) => { event.preventDefault(); save(); }}>
           <div className="field">
             <label>날짜</label>
             <input className="input" type="date" value={modal.form.sale_date}
               onChange={(e) => setForm({ sale_date: e.target.value })} />
           </div>
-          <div className="field">
-            <label>결제수단</label>
-            <div className="seg">
-              <button className={`card ${isCard ? "on" : ""}`}
-                onClick={() => setForm({ payment_method: "card" })}>카드</button>
-              <button className={`cash ${!isCard ? "on" : ""}`}
-                onClick={() => setForm({ payment_method: "cash", net_amount: "" })}>현금</button>
-            </div>
-          </div>
-          <div className="field">
-            <label>결제금액</label>
-            <input className="input r" type="number" placeholder="예: 50000"
-              value={modal.form.amount}
-              onChange={(e) => setForm({ amount: e.target.value })} />
-          </div>
-          {isCard && (
+
+          <label className="split-toggle">
+            <input
+              type="checkbox"
+              checked={modal.form.split_payment}
+              onChange={(event) => setForm({
+                split_payment: event.target.checked,
+                splits: event.target.checked && modal.form.splits.length === 0
+                  ? [EMPTY_SPLIT("card"), EMPTY_SPLIT("cash")]
+                  : modal.form.splits,
+              })}
+            />
+            <span>분할결제</span>
+          </label>
+
+          {modal.form.split_payment ? (
             <div className="field">
-              <label>정산금액 (수수료 제외)</label>
-              <input className="input r" type="number" placeholder="아직 모르면 비워두세요"
-                value={modal.form.net_amount}
-                onChange={(e) => setForm({ net_amount: e.target.value })} />
-              <div className="hint">
-                비워두면 ‘정산대기’로 표시되고, 목록에서 바로 입력할 수 있습니다.
+              <label>분할 결제금액</label>
+              <div className="split-payment-list">
+                {modal.form.splits.map((split, index) => (
+                  <div className="split-payment-row" key={index}>
+                    <select className="input" value={split.method}
+                      onChange={(event) => updateSplit(index, {
+                        method: event.target.value,
+                        net_amount: event.target.value === "cash" ? "" : split.net_amount,
+                      })}>
+                      <option value="card">카드</option>
+                      <option value="cash">현금</option>
+                    </select>
+                    <input className="input r" type="number" inputMode="numeric" placeholder="결제금액"
+                      value={split.amount}
+                      onChange={(event) => updateSplit(index, { amount: event.target.value })} />
+                    {split.method === "card" ? (
+                      <input className="input r" type="number" inputMode="numeric" placeholder="정산금액(선택)"
+                        value={split.net_amount}
+                        onChange={(event) => updateSplit(index, { net_amount: event.target.value })} />
+                    ) : <span className="split-cash-hint">정산 없음</span>}
+                    {modal.form.splits.length > 2 && (
+                      <button className="btn sm danger" type="button"
+                        onClick={() => setForm({
+                          splits: modal.form.splits.filter((_, splitIndex) => splitIndex !== index),
+                        })}>
+                        삭제
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <button className="btn sm" type="button"
+                onClick={() => setForm({ splits: [...modal.form.splits, EMPTY_SPLIT("card")] })}>
+                + 결제금액 추가
+              </button>
+              <div className="split-payment-total">
+                합계 {won(modal.form.splits.reduce((sum, split) => sum + Number(split.amount || 0), 0))}
               </div>
             </div>
+          ) : (
+            <>
+              <div className="field">
+                <label>결제수단</label>
+                <div className="seg">
+                  <button type="button" className={`card ${isCard ? "on" : ""}`}
+                    onClick={() => setForm({ payment_method: "card" })}>카드</button>
+                  <button type="button" className={`cash ${!isCard ? "on" : ""}`}
+                    onClick={() => setForm({ payment_method: "cash", net_amount: "" })}>현금</button>
+                </div>
+              </div>
+              <div className="field">
+                <label>결제금액</label>
+                <input className="input r" type="number" inputMode="numeric" placeholder="예: 50000"
+                  value={modal.form.amount}
+                  onChange={(e) => setForm({ amount: e.target.value })} />
+              </div>
+              {isCard && (
+                <div className="field">
+                  <label>정산금액 (수수료 제외)</label>
+                  <input className="input r" type="number" inputMode="numeric" placeholder="아직 모르면 비워두세요"
+                    value={modal.form.net_amount}
+                    onChange={(e) => setForm({ net_amount: e.target.value })} />
+                  <div className="hint">
+                    비워두면 ‘정산대기’로 표시되고, 목록에서 바로 입력할 수 있습니다.
+                  </div>
+                </div>
+              )}
+            </>
           )}
           <div className="field">
             <label>메모 (선택)</label>
@@ -270,11 +449,12 @@ export default function Sales({ user }) {
               onChange={(e) => setForm({ memo: e.target.value })} placeholder="손님/품목 등" />
           </div>
           <div className="modal-actions">
-            <button className="btn" onClick={() => setModal(null)}>취소</button>
-            <button className="btn primary" onClick={save} disabled={busy}>
-              {modal.mode === "new" ? "등록" : "저장"}
+            <button className="btn" type="button" onClick={() => setModal(null)}>취소</button>
+            <button className="btn primary" type="submit" disabled={busy}>
+              {busy ? "저장 중…" : modal.mode === "new" ? "등록" : "저장"}
             </button>
           </div>
+          </form>
         </Modal>
       )}
     </div>

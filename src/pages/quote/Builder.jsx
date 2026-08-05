@@ -30,7 +30,11 @@ export default function Builder({ user }) {
     setDiscountOptions(d.data ?? []);
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    // Supabase의 외부 데이터를 화면 진입 시 동기화한다.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    load();
+  }, [load]);
 
   const tierPrice = useCallback((part, qty) => {
     if (!part.rule_id || qty <= 0) return 0;
