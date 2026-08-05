@@ -12,6 +12,12 @@ const EMPTY = {
 };
 const TYPE_LABEL = { income: "수입", expense: "지출", transfer: "이체" };
 const ACCOUNT_TYPE_LABEL = { bank: "통장", card: "카드", savings: "적금", stock: "주식" };
+const LAST_ENTRY_DATE_KEY = "revenue-manager:ledger-last-entry-date";
+
+function rememberedEntryDate() {
+  const saved = localStorage.getItem(LAST_ENTRY_DATE_KEY);
+  return /^\d{4}-\d{2}-\d{2}$/.test(saved ?? "") ? saved : today();
+}
 
 export default function Transactions({ user }) {
   const [ym, setYm] = useState(thisMonth());
@@ -30,7 +36,7 @@ export default function Transactions({ user }) {
   const [newBudget, setNewBudget] = useState("");
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState({ entryType: "all", major: "", minor: "" });
-  const [lastEntryDate, setLastEntryDate] = useState(today());
+  const [lastEntryDate, setLastEntryDate] = useState(rememberedEntryDate);
 
   const loadCats = useCallback(async () => {
     const { data } = await supabase.from("ledger_categories").select("*").order("created_at");
@@ -535,7 +541,10 @@ export default function Transactions({ user }) {
             <input className="input" type="date" value={modal.form.expense_date}
               onChange={(e) => {
                 setForm({ expense_date: e.target.value });
-                if (modal.mode === "new" && e.target.value) setLastEntryDate(e.target.value);
+                if (modal.mode === "new" && e.target.value) {
+                  setLastEntryDate(e.target.value);
+                  localStorage.setItem(LAST_ENTRY_DATE_KEY, e.target.value);
+                }
               }} />
           </div>
 
