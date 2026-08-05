@@ -29,6 +29,7 @@ export default function Transactions({ user }) {
   const [budgetModal, setBudgetModal] = useState(false);
   const [newBudget, setNewBudget] = useState("");
   const [busy, setBusy] = useState(false);
+  const [filter, setFilter] = useState({ entryType: "all", major: "", minor: "" });
 
   const loadCats = useCallback(async () => {
     const { data } = await supabase.from("ledger_categories").select("*").order("created_at");
@@ -58,7 +59,14 @@ export default function Transactions({ user }) {
     setRows(data ?? []);
   }, [ym]);
 
-  useEffect(() => { load(); loadCats(); loadAccounts(); loadBudgets(); }, [load, loadCats, loadAccounts, loadBudgets]);
+  useEffect(() => {
+    // Supabase의 외부 데이터를 화면 진입 및 월 변경 시 동기화한다.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    load();
+    loadCats();
+    loadAccounts();
+    loadBudgets();
+  }, [load, loadCats, loadAccounts, loadBudgets]);
 
   const majors = useCallback(
     (type) => cats.filter((c) => c.entry_type === type && c.parent_id == null),
@@ -80,6 +88,38 @@ export default function Transactions({ user }) {
     const expense = sum(rows.filter((r) => r.entry_type === "expense"));
     return { income, expense, diff: income - expense };
   }, [rows]);
+
+  const filterOptions = useMemo(() => {
+    const categoryRows = rows.filter((row) =>
+      row.entry_type !== "transfer" &&
+      (filter.entryType === "all" || row.entry_type === filter.entryType)
+    );
+    const majorNames = [...new Set(categoryRows
+      .map((row) => (row.category ?? "").split(" > ")[0])
+      .filter(Boolean))].sort((a, b) => a.localeCompare(b, "ko"));
+    const minorNames = filter.major
+      ? [...new Set(categoryRows
+        .filter((row) => (row.category ?? "").split(" > ")[0] === filter.major)
+        .map((row) => (row.category ?? "").split(" > ")[1])
+        .filter(Boolean))].sort((a, b) => a.localeCompare(b, "ko"))
+      : [];
+    return { majorNames, minorNames };
+  }, [rows, filter.entryType, filter.major]);
+
+  const filteredRows = useMemo(() => rows.filter((row) => {
+    if (filter.entryType !== "all" && row.entry_type !== filter.entryType) return false;
+    const [major, minor] = (row.category ?? "").split(" > ");
+    if (filter.major && major !== filter.major) return false;
+    if (filter.minor && minor !== filter.minor) return false;
+    return true;
+  }), [rows, filter]);
+
+  const filteredTotal = useMemo(
+    () => filteredRows.reduce((sum, row) => sum + Number(row.amount), 0),
+    [filteredRows]
+  );
+
+  const hasFilter = filter.entryType !== "all" || filter.major || filter.minor;
 
   const budgetUsage = useMemo(() => {
     const map = {};
@@ -293,6 +333,50 @@ export default function Transactions({ user }) {
       </div>
 
       <div className="panel">
+        <div className="ledger-filter-bar">
+          <div className="filters">
+            <select
+              className="input sm"
+              aria-label="거래 구분 필터"
+              value={filter.entryType}
+              onChange={(e) => setFilter({ entryType: e.target.value, major: "", minor: "" })}
+            >
+              <option value="all">전체 구분</option>
+              <option value="expense">지출</option>
+              <option value="income">수입</option>
+              <option value="transfer">이체</option>
+            </select>
+            <select
+              className="input sm"
+              aria-label="대분류 필터"
+              value={filter.major}
+              disabled={filter.entryType === "transfer" || filterOptions.majorNames.length === 0}
+              onChange={(e) => setFilter((current) => ({ ...current, major: e.target.value, minor: "" }))}
+            >
+              <option value="">전체 대분류</option>
+              {filterOptions.majorNames.map((name) => <option key={name}>{name}</option>)}
+            </select>
+            <select
+              className="input sm"
+              aria-label="중분류 필터"
+              value={filter.minor}
+              disabled={!filter.major || filterOptions.minorNames.length === 0}
+              onChange={(e) => setFilter((current) => ({ ...current, minor: e.target.value }))}
+            >
+              <option value="">전체 중분류</option>
+              {filterOptions.minorNames.map((name) => <option key={name}>{name}</option>)}
+            </select>
+            {hasFilter && (
+              <button className="btn sm" onClick={() => setFilter({ entryType: "all", major: "", minor: "" })}>
+                필터 초기화
+              </button>
+            )}
+          </div>
+          <div className="filter-summary">
+            <span>필터 결과 <b>{filteredRows.length}건</b></span>
+            <span>합계 <b>{won(filteredTotal)}</b></span>
+          </div>
+        </div>
         <table className="table">
           <thead>
             <tr>
@@ -300,10 +384,12 @@ export default function Transactions({ user }) {
             </tr>
           </thead>
           <tbody>
-            {rows.length === 0 && (
-              <tr><td colSpan={7} className="empty">등록된 내역이 없습니다.</td></tr>
+            {filteredRows.length === 0 && (
+              <tr><td colSpan={7} className="empty">
+                {rows.length === 0 ? "등록된 내역이 없습니다." : "선택한 분류에 해당하는 내역이 없습니다."}
+              </td></tr>
             )}
-            {rows.map((r) => (
+            {filteredRows.map((r) => (
               <tr key={r.id}>
                 <td>{r.expense_date}</td>
                 <td>

@@ -318,6 +318,15 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .visit-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .visit-error { margin-bottom: 16px; padding: 12px 14px; border: 1px solid #f2b8b8; border-radius: 9px; background: #fff4f4; color: var(--danger); }
 
+/* ── 가계부 목록 필터 ─────────────────── */
+.ledger-filter-bar {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 14px; margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--line);
+}
+.ledger-filter-bar .input.sm { width: 145px; }
+.filter-summary { display: flex; gap: 16px; color: var(--ink-soft); font-size: 13px; white-space: nowrap; }
+.filter-summary b { color: var(--ink); font-size: 14px; }
+
 @media (max-width: 620px) {
   .app-header { padding: 0 14px; gap: 14px; overflow-x: auto; }
   .brand small, .header-right span { display: none; }
@@ -326,4 +335,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .visit-grid { grid-template-columns: 1fr; }
   .visit-card { grid-template-columns: 90px 1fr; }
   .visit-form-row { grid-template-columns: 1fr; gap: 0; }
+  .ledger-filter-bar { align-items: flex-start; flex-direction: column; }
+  .ledger-filter-bar .input.sm { width: 100%; }
 }
