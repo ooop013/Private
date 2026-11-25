@@ -1,10 +1,15 @@
 import { shiftDay, shiftMonth } from "../lib/utils";
 
-export function Modal({ title, children, wide }) {
+export function Modal({ title, children, wide, onClose }) {
   return (
     <div className="overlay">
       <div className="modal" style={wide ? { width: 560 } : undefined}>
         <h2>{title}</h2>
+        {onClose && (
+          <button className="modal-close" type="button" onClick={onClose} aria-label="닫기">
+            ✕
+          </button>
+        )}
         {children}
       </div>
     </div>

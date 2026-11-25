@@ -1,6 +1,9 @@
-import { useEffect, useState } from "react";
-import { supabase } from "./lib/supabase";
+import { useCallback, useEffect, useState } from "react";
+import { supabase, supabaseReady } from "./lib/supabase";
+import { checkAccess } from "./lib/invites";
 import AuthForm from "./components/AuthForm";
+import { InviteGate, SetupNotice } from "./components/InviteGate";
+import InviteManager from "./components/InviteManager";
 import Dashboard from "./pages/Dashboard";
 import Sales from "./pages/Sales";
 import Materials from "./pages/Materials";
@@ -22,6 +25,8 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState("home");
   const [salesRequest, setSalesRequest] = useState(null);
+  const [access, setAccess] = useState(null); // null=확인 전, {state, role, setup}
+  const [inviteOpen, setInviteOpen] = useState(false);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -32,10 +37,53 @@ export default function App() {
     return () => sub.subscription.unsubscribe();
   }, []);
 
+  const verify = useCallback(async () => {
+    setAccess({ state: "checking" });
+    const result = await checkAccess();
+    setAccess(result);
+    return result;
+  }, []);
+
+  useEffect(() => {
+    if (!session || !supabaseReady) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setAccess(null);
+      return;
+    }
+    verify();
+  }, [session, verify]);
+
+  if (!supabaseReady) {
+    return <SetupNotice missing={["VITE_SUPABASE_URL", "VITE_SUPABASE_PUBLISHABLE_KEY"]} />;
+  }
   if (loading) return null;
   if (!session) return <AuthForm />;
 
   const user = session.user;
+
+  if (!access || access.state === "checking") {
+    return (
+      <div className="auth-wrap">
+        <div className="auth-box">
+          <h1>확인 중…</h1>
+          <p>초대 명단을 확인하고 있어요.</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (access.state === "denied") {
+    return (
+      <InviteGate
+        email={user.email}
+        busy={false}
+        onRetry={verify}
+        onSignOut={() => supabase.auth.signOut()}
+      />
+    );
+  }
+
+  const isOwner = access.role === "owner" || access.setup;
 
   return (
     <>
@@ -59,11 +107,28 @@ export default function App() {
         </nav>
         <div className="header-right">
           <span>{user.email}</span>
+          {isOwner && (
+            <button className="btn sm" onClick={() => setInviteOpen(true)}>
+              초대 관리
+            </button>
+          )}
           <button className="btn sm" onClick={() => supabase.auth.signOut()}>
             로그아웃
           </button>
         </div>
       </header>
+
+      {access.setup && (
+        <div className="notice-wrap">
+          <div className="notice-bar">
+            <span>
+              초대 명단이 비어 있어 잠금이 열려 있어요. 본인 이메일을 추가하면 초대한
+              계정만 들어올 수 있습니다.
+            </span>
+            <button className="btn sm" onClick={() => setInviteOpen(true)}>본인 이메일 추가</button>
+          </div>
+        </div>
+      )}
 
       {tab === "home" && (
         <Dashboard
@@ -87,6 +152,17 @@ export default function App() {
       {tab === "ledger" && <Ledger user={user} />}
       {tab === "quote" && <Quote user={user} />}
       {tab === "visits" && <Visits user={user} />}
+
+      {inviteOpen && (
+        <InviteManager
+          me={user.email}
+          setup={Boolean(access.setup)}
+          onClose={() => {
+            setInviteOpen(false);
+            verify();
+          }}
+        />
+      )}
     </>
   );
 }

@@ -173,14 +173,38 @@ export default function Dashboard({ onOpenPending }) {
         <h3>일별 매출</h3>
         <ResponsiveContainer width="100%" height={280}>
           <ComposedChart data={daily} margin={{ top: 4, right: 8, left: 8, bottom: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-            <XAxis dataKey="day" tickLine={false} axisLine={false} fontSize={11} />
-            <YAxis tickFormatter={num} tickLine={false} axisLine={false} fontSize={11} width={72} />
-            <Tooltip formatter={(v) => won(v)} labelFormatter={(d) => `${ym}-${String(d).padStart(2, "0")}`} />
-            <Legend />
-            <Bar dataKey="카드" stackId="a" fill="#2456d6" radius={[0, 0, 0, 0]} />
-            <Bar dataKey="현금" stackId="a" fill="#1a9e6e" radius={[3, 3, 0, 0]} />
-            <Line type="monotone" dataKey="총합" stroke="#f5a524" strokeWidth={2} dot={{ r: 3 }} />
+            <CartesianGrid strokeDasharray="2 4" stroke="#c9bfa9" vertical={false} />
+            <XAxis
+              dataKey="day"
+              tickLine={false}
+              axisLine={{ stroke: "#1d1a16" }}
+              tick={{ fill: "#6e655c", fontSize: 11, fontFamily: "Galmuri11, monospace" }}
+            />
+            <YAxis
+              tickFormatter={num}
+              tickLine={false}
+              axisLine={false}
+              tick={{ fill: "#6e655c", fontSize: 11, fontFamily: "Galmuri11, monospace" }}
+              width={72}
+            />
+            <Tooltip
+              formatter={(v) => won(v)}
+              labelFormatter={(d) => `${ym}-${String(d).padStart(2, "0")}`}
+              contentStyle={{
+                background: "#fcf8ee",
+                border: "2px solid #1d1a16",
+                borderRadius: 0,
+                boxShadow: "3px 3px 0 #1d1a16",
+                fontFamily: "Galmuri11, monospace",
+                fontSize: 12,
+                color: "#1d1a16",
+              }}
+              labelStyle={{ color: "#6e655c", marginBottom: 4 }}
+            />
+            <Legend wrapperStyle={{ fontSize: 12, fontFamily: "Galmuri11, monospace" }} />
+            <Bar dataKey="카드" stackId="a" fill="#8c2f39" radius={[0, 0, 0, 0]} />
+            <Bar dataKey="현금" stackId="a" fill="#4a634d" radius={[0, 0, 0, 0]} />
+            <Line type="monotone" dataKey="총합" stroke="#b9791f" strokeWidth={2} dot={{ r: 3 }} />
           </ComposedChart>
         </ResponsiveContainer>
       </div>
@@ -192,8 +216,8 @@ export default function Dashboard({ onOpenPending }) {
           <div className="cash" style={{ width: `${100 - cardPct}%` }} />
         </div>
         <div className="legend">
-          <span><span className="dot" style={{ background: "#2456d6" }} />카드 {cardPct}% · {won(stat.cardGross)}</span>
-          <span><span className="dot" style={{ background: "#1a9e6e" }} />현금 {100 - cardPct}% · {won(stat.cashSum)}</span>
+          <span><span className="dot" style={{ background: "#8c2f39" }} />카드 {cardPct}% · {won(stat.cardGross)}</span>
+          <span><span className="dot" style={{ background: "#4a634d" }} />현금 {100 - cardPct}% · {won(stat.cashSum)}</span>
         </div>
       </div>
     </div>

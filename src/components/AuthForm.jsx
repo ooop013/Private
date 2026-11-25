@@ -64,6 +64,9 @@ export default function AuthForm() {
             <>이미 계정이 있나요? <button onClick={() => setMode("login")}>로그인</button></>
           )}
         </div>
+        <div className="auth-note">
+          <b>초대 전용</b> 앱입니다. 관리자가 초대한 이메일만 들어올 수 있어요.
+        </div>
       </div>
     </div>
   );
