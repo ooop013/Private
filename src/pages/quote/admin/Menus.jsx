@@ -11,9 +11,21 @@ import {
 } from "../baseMenuOptions";
 import { splitAddons } from "../addonGroups";
 import { applyOrder, moveInOrder } from "../quoteOrder";
+import {
+  readAddonQtyPrefs,
+  setAddonQtyEnabled,
+  isAddonQtyEnabled,
+} from "../addonQtyPrefs";
 
-function MenuTable({ title, hint, table, list, userId, onChange, options, orderCategory, onMoved }) {
+function MenuTable({ title, hint, table, list, userId, onChange, options, orderCategory, onMoved, qtyToggle }) {
   const [newName, setNewName] = useState("");
+  // 추가메뉴·추가 옵션의 수량 스테퍼 ON/OFF 설정
+  const [qtyPrefs, setQtyPrefs] = useState(readAddonQtyPrefs);
+
+  function toggleQty(r) {
+    setAddonQtyEnabled(r.id, !isAddonQtyEnabled(r.id, r.name, qtyPrefs));
+    setQtyPrefs(readAddonQtyPrefs());
+  }
 
   async function add() {
     const name = newName.trim();
@@ -58,13 +70,14 @@ function MenuTable({ title, hint, table, list, userId, onChange, options, orderC
             <th style={{ width: 58 }}>순서</th>
             <th>이름</th>
             <th className="r">금액</th>
+            {qtyToggle && <th className="r">수량</th>}
             {options && <th className="r">세부옵션</th>}
             <th></th>
           </tr>
         </thead>
         <tbody>
           {list.length === 0 && (
-            <tr><td colSpan={options ? 5 : 4} className="empty">등록된 항목이 없습니다.</td></tr>
+            <tr><td colSpan={4 + (options ? 1 : 0) + (qtyToggle ? 1 : 0)} className="empty">등록된 항목이 없습니다.</td></tr>
           )}
           {list.map((r, i) => (
             <tr key={r.id}>
@@ -89,6 +102,16 @@ function MenuTable({ title, hint, table, list, userId, onChange, options, orderC
                   onKeyDown={(e) => onEnter(e, () => e.currentTarget.blur())}
                 />
               </td>
+              {qtyToggle && (
+                <td className="r">
+                  <button
+                    className={`btn sm ${isAddonQtyEnabled(r.id, r.name, qtyPrefs) ? "primary" : ""}`}
+                    onClick={() => toggleQty(r)}
+                    title="수량 ON이면 선택했을 때 − 1 + 스테퍼가 나오고, OFF면 한 번 눌러 켜고 끄는 칩이 됩니다.">
+                    수량 {isAddonQtyEnabled(r.id, r.name, qtyPrefs) ? "ON" : "OFF"}
+                  </button>
+                </td>
+              )}
               {options && (
                 <td className="r">
                   <button className="btn sm" onClick={() => options.onEdit(r)}>
@@ -190,14 +213,14 @@ export default function Menus({ user }) {
         }} />
 
       <MenuTable title="추가메뉴 (다중 선택)" table="addon_menus"
-        hint="제거·연장 1손·기장추가·야간시술처럼 시술에 바로 붙는 항목입니다."
+        hint="제거·연장 1손·기장추가·야간시술처럼 시술에 바로 붙는 항목입니다. 각 행의 수량 ON/OFF로 견적 화면의 − 1 + 스테퍼를 켜고 끌 수 있어요(기본: 1손·1개·개당이 이름에 든 항목만 ON)."
         list={orderedAddon} userId={user.id} onChange={load}
-        orderCategory="addon" onMoved={() => setOrderTick((n) => n + 1)} />
+        orderCategory="addon" onMoved={() => setOrderTick((n) => n + 1)} qtyToggle />
 
       <MenuTable title="추가 옵션 (보강·케어)" table="addon_menus"
-        hint="하드젤·리페어·추가 오버레이·랩핑·길이보수·페디 딥케어처럼 보강·케어 항목입니다. 같은 addon_menus 테이블을 쓰고, 이름에 하드젤·리페어·오버레이·랩핑·보수·딥케어·각질·케어가 들어가면 이 목록에 모입니다."
+        hint="하드젤·리페어·추가 오버레이·랩핑·길이보수·페디 딥케어처럼 보강·케어 항목입니다. 같은 addon_menus 테이블을 쓰고, 이름에 하드젤·리페어·오버레이·랩핑·보수·딥케어·각질·케어가 들어가면 이 목록에 모입니다. 수량 ON/OFF는 추가메뉴와 같은 설정을 함께 씁니다."
         list={orderedCare} userId={user.id} onChange={load}
-        orderCategory="care" onMoved={() => setOrderTick((n) => n + 1)} />
+        orderCategory="care" onMoved={() => setOrderTick((n) => n + 1)} qtyToggle />
 
       {optionMenu && (
         <Modal title={`세부 옵션 · ${optionMenu.name}`} wide onClose={() => setOptionMenu(null)}>

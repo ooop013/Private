@@ -4,6 +4,7 @@ import { today, onEnter, won } from "../../lib/utils";
 import { getBaseMenuOptions, parsePrice } from "./baseMenuOptions";
 import { isCareAddon } from "./addonGroups";
 import { applyOrder } from "./quoteOrder";
+import { isAddonQtyEnabled, readAddonQtyPrefs } from "./addonQtyPrefs";
 
 // 이름으로 빠르게 걸러보는 입력창 (검색어가 비면 전체를 그대로 보여준다)
 function SearchInput({ value, onChange, placeholder }) {
@@ -65,14 +66,14 @@ function writeIdalaCoupons(list) {
   }
 }
 
-// 추가메뉴·추가 옵션 칩: 누르면 켜지고, 켜진 항목에는 − 수량 + 스테퍼가 붙는다.
-function AddonChip({ menu, qty, onToggle, onBump }) {
+// 추가메뉴·추가 옵션 칩: 누르면 켜지고, 수량 ON인 항목만 − 수량 + 스테퍼가 붙는다.
+function AddonChip({ menu, qty, qtyEnabled, onToggle, onBump }) {
   return (
     <span className={`chip ${qty > 0 ? "on" : ""}`}>
       <span onClick={onToggle}>
         {menu.name} · {won(menu.price)}
       </span>
-      {qty > 0 && (
+      {qtyEnabled && qty > 0 && (
         <span className="chip-qty">
           <button type="button" onClick={() => onBump(-1)} aria-label="수량 줄이기">−</button>
           <b>{qty}</b>
@@ -100,6 +101,9 @@ export default function Builder({ user }) {
   const [appliedCouponId, setAppliedCouponId] = useState("");
   const [couponAmount, setCouponAmount] = useState("");
   const [targetAmount, setTargetAmount] = useState("");
+  // 관리 화면에서 정한 추가메뉴·추가 옵션의 수량 스테퍼 ON/OFF 설정
+  const qtyPrefs = useMemo(() => readAddonQtyPrefs(), []);
+  const isQtyOn = (menu) => isAddonQtyEnabled(menu.id, menu.name, qtyPrefs);
   const [baseSearch, setBaseSearch] = useState("");
   const [addonSearch, setAddonSearch] = useState("");
   const [careSearch, setCareSearch] = useState("");
@@ -488,7 +492,7 @@ export default function Builder({ user }) {
             <span className="chip-empty">‘{addonSearch}’에 맞는 추가메뉴가 없습니다.</span>
           )}
           {shownAddonMenus.map((m) => (
-            <AddonChip key={m.id} menu={m} qty={addonQty[m.id] ?? 0}
+            <AddonChip key={m.id} menu={m} qty={addonQty[m.id] ?? 0} qtyEnabled={isQtyOn(m)}
               onToggle={() => toggleAddon(m.id)}
               onBump={(d) => bumpAddon(m.id, d)} />
           ))}
@@ -637,7 +641,7 @@ export default function Builder({ user }) {
             <span className="chip-empty">‘{careSearch}’에 맞는 추가 옵션이 없습니다.</span>
           )}
           {shownCareMenus.map((m) => (
-            <AddonChip key={m.id} menu={m} qty={addonQty[m.id] ?? 0}
+            <AddonChip key={m.id} menu={m} qty={addonQty[m.id] ?? 0} qtyEnabled={isQtyOn(m)}
               onToggle={() => toggleAddon(m.id)}
               onBump={(d) => bumpAddon(m.id, d)} />
           ))}
