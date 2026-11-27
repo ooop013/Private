@@ -1240,6 +1240,9 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 26px;
 .part-filter { display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
 .part-major-sort { flex: 1 1 auto; }
 .part-cat-tag { font-size: 10px; color: var(--ink-soft); margin: -3px 0 8px; }
+.major-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 8px 0 2px; }
+.major-tools .major-name { font-size: 12px; font-weight: 700; }
+.major-tools .order-btn { min-width: 32px; padding: 2px 6px; font-size: 10px; line-height: 1; }
 
 /* ── 꾹 눌러 순서 이동 ──────────────────────────────── */
 .drag-handle {

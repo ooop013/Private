@@ -86,3 +86,48 @@ export function moveToIndex(items, category, id, toIndex) {
   writeStore(store);
   return applyOrder(list, category);
 }
+
+// 대분류로 걸러 보는 중에 끌어서 옮길 때: 보이는 목록 안의 목표 자리를
+// 전체 순서의 자리로 바꿔 끼워 넣는다. 안 보이는 항목은 제자리를 지키고,
+// 옮긴 항목은 보이는 목록에서 바로 앞에 오는 항목 뒤(맨 앞이면 첫 항목 앞)에 들어간다.
+// toIndex는 옮긴 항목을 뺀 뒤의 보이는 목록 인덱스(resolveTargetIndex의 결과).
+export function moveVisibleToIndex(items, category, id, toIndex, isVisible) {
+  const list = items ?? [];
+  const ordered = applyOrder(list, category);
+  const ids = ordered.map((item) => String(item.id));
+  const movedId = String(id);
+  const visible = (item) => (typeof isVisible === "function" ? isVisible(item) : true);
+  const shown = ordered.filter(visible).map((item) => String(item.id));
+  const fromShown = shown.indexOf(movedId);
+  const target = Math.round(Number(toIndex));
+  if (fromShown < 0 || !Number.isFinite(target)) return list;
+
+  const rest = shown.filter((x) => x !== movedId);
+  const to = Math.max(0, Math.min(rest.length, target));
+  if (to === fromShown) return list; // 제자리면 건드리지 않는다
+  const from = ids.indexOf(movedId);
+  if (from < 0) return list;
+  ids.splice(from, 1);
+
+  let at;
+  if (rest.length === 0) {
+    at = ids.length;
+  } else if (to === 0) {
+    // 보이는 목록의 맨 앞: 첫 보이는 항목 바로 앞
+    const anchor = rest[0];
+    at = ids.indexOf(anchor);
+  } else {
+    // 그 자리 바로 앞에 오는 보이는 항목 뒤
+    const anchor = rest[to - 1];
+    const gi = ids.indexOf(anchor);
+    at = gi < 0 ? -1 : gi + 1;
+  }
+  if (at < 0) return list;
+  ids.splice(at, 0, movedId);
+
+  if (ids.join("\u0000") === ordered.map((item) => String(item.id)).join("\u0000")) return list;
+  const store = readStore();
+  store[category] = ids;
+  writeStore(store);
+  return applyOrder(list, category);
+}

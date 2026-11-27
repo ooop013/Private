@@ -15,7 +15,7 @@ function makeLocalStorage() {
 
 globalThis.localStorage = makeLocalStorage();
 
-const { QUOTE_ORDER_KEY, ORDER_CATEGORIES, applyOrder, moveInOrder, moveToIndex, resetOrder } = await import(
+const { QUOTE_ORDER_KEY, ORDER_CATEGORIES, applyOrder, moveInOrder, moveToIndex, moveVisibleToIndex, resetOrder } = await import(
   "../src/pages/quote/quoteOrder.js"
 );
 const { isAfterPointer, resolveTargetIndex } = await import("../src/pages/quote/useLongPressSort.js");
@@ -97,6 +97,61 @@ test("resolveTargetIndex: 아래로 끌면 자기 자리를 뺀 인덱스로 들
   assert.equal(resolveTargetIndex(3, 0, false), 0);
   // d(3)를 a(0)의 뒤로 → b 자리
   assert.equal(resolveTargetIndex(3, 0, true), 1);
+});
+
+// 대분류로 걸러 보는 중에 끌어서 순서를 바꾸는 경우
+const mixed = [
+  { id: "a", major: "스톤" },
+  { id: "b", major: "스티커" },
+  { id: "c", major: "스톤" },
+  { id: "d", major: "메탈·참" },
+  { id: "e", major: "스톤" },
+];
+const isStone = (x) => x.major === "스톤";
+
+test("moveVisibleToIndex: 걸러낸 목록의 맨 앞으로 끌면 그 대분류 안에서만 맨 앞이 된다", () => {
+  resetOrder("parts");
+  // 보이는 순서: a, c, e → e를 맨 앞으로
+  moveVisibleToIndex(mixed, "parts", "e", 0, isStone);
+  assert.deepEqual(ids(applyOrder(mixed, "parts")), ["e", "a", "b", "c", "d"]);
+});
+
+test("moveVisibleToIndex: 걸러낸 목록의 맨 뒤로 끌면 그 대분류의 맨 뒤가 된다", () => {
+  resetOrder("parts");
+  // 보이는 순서: a, c, e → a를 맨 뒤로
+  moveVisibleToIndex(mixed, "parts", "a", 2, isStone);
+  assert.deepEqual(ids(applyOrder(mixed, "parts")), ["b", "c", "d", "e", "a"]);
+});
+
+test("moveVisibleToIndex: 이웃끼리 바꾸면 안 보이는 항목은 제자리를 지킨다", () => {
+  resetOrder("parts");
+  // a를 c 뒤로 (a: 0, c: 1 → resolveTargetIndex = 1)
+  moveVisibleToIndex(mixed, "parts", "a", 1, isStone);
+  assert.deepEqual(ids(applyOrder(mixed, "parts")), ["b", "c", "a", "d", "e"]);
+  const shown = applyOrder(mixed, "parts").filter(isStone).map((x) => x.id);
+  assert.deepEqual(shown, ["c", "a", "e"]);
+});
+
+test("moveVisibleToIndex: 저장된 순서가 전체 순서에 그대로 남는다", () => {
+  resetOrder("parts");
+  moveVisibleToIndex(mixed, "parts", "e", 0, isStone);
+  const saved = JSON.parse(globalThis.localStorage.getItem(QUOTE_ORDER_KEY));
+  assert.deepEqual(saved.parts, ["e", "a", "b", "c", "d"]);
+});
+
+test("moveVisibleToIndex: 전부 보이면 moveToIndex와 같다", () => {
+  resetOrder("parts");
+  moveVisibleToIndex(rows, "parts", "a", 3);
+  assert.deepEqual(ids(applyOrder(rows, "parts")), ["b", "c", "d", "a"]);
+});
+
+test("moveVisibleToIndex: 같은 자리·없는 항목은 순서를 저장하지 않는다", () => {
+  resetOrder("parts");
+  moveVisibleToIndex(mixed, "parts", "a", 0, isStone);
+  const saved = JSON.parse(globalThis.localStorage.getItem(QUOTE_ORDER_KEY) ?? "{}");
+  assert.equal(saved.parts, undefined);
+  moveVisibleToIndex(mixed, "parts", "없는id", 1, isStone);
+  assert.equal(JSON.parse(globalThis.localStorage.getItem(QUOTE_ORDER_KEY) ?? "{}").parts, undefined);
 });
 
 const rect = { top: 0, bottom: 40, left: 0, right: 100, width: 100, height: 40 };

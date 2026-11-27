@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "../../../lib/supabase";
 import { Modal } from "../../../components/Ui";
-import { applyOrder, moveToIndex } from "../quoteOrder";
+import { applyOrder, moveToIndex, moveVisibleToIndex } from "../quoteOrder";
 import { compressPartImage } from "../partImage";
 import { resolveTargetIndex, useLongPressSort } from "../useLongPressSort";
 import {
+  FALLBACK_MAJOR,
   PART_MAJOR_ORDER_CATEGORY,
+  addPartMajor,
   clearPartCategory,
   collectCategories,
   defaultPartCategory,
   getPartCategory,
+  knownMajors,
+  removePartMajor,
   renamePartMajor,
   setPartCategory,
 } from "../partCategories";
@@ -23,6 +27,8 @@ export default function Parts({ user }) {
   const [busy, setBusy] = useState(false);
   const [orderTick, setOrderTick] = useState(0);
   const [majorFilter, setMajorFilter] = useState("");
+  // 대분류 삭제 확인 모달: { name, count, target }
+  const [delMajor, setDelMajor] = useState(null);
 
   const load = useCallback(async () => {
     const [p, r] = await Promise.all([
@@ -44,7 +50,9 @@ export default function Parts({ user }) {
   // 대분류 순서(orderTick)가 바뀌면 칩 순서를 다시 읽는다.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const categories = useMemo(() => collectCategories(orderedParts), [orderedParts, orderTick]);
-  const majors = useMemo(() => categories.map((c) => c.major), [categories]);
+  // 필터·선택지에 쓸 대분류 목록. 파츠가 없는 빈 대분류도 함께 나온다.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const majors = useMemo(() => knownMajors(orderedParts), [orderedParts, orderTick]);
   const majorCounts = useMemo(() => {
     const map = new Map();
     for (const p of orderedParts) {
@@ -63,10 +71,16 @@ export default function Parts({ user }) {
     shownRef.current = shownParts;
   }, [shownParts]);
 
+  const orderedRef = useRef(orderedParts);
+  useEffect(() => {
+    orderedRef.current = orderedParts;
+  }, [orderedParts]);
+
   // 파츠 카드 꾹 눌러 끌기 (그리드: 위아래·좌우)
+  // 대분류로 걸러 보는 중에도 같은 방식으로 동작하고, 보이는 목록 안의 자리를
+  // 전체 순서 자리로 바꿔 저장한다(안 보이는 파츠는 제자리를 지킨다).
   const cardSort = useLongPressSort({
     axis: "grid",
-    disabled: Boolean(majorFilter), // 대분류로 걸러 보는 중에는 전체 순서가 헷갈리니 끈다
     onMove: (fromId, hoverId, after) => {
       const current = shownRef.current ?? [];
       const ids = current.map((p) => String(p.id));
@@ -75,7 +89,17 @@ export default function Parts({ user }) {
       if (from < 0 || hover < 0) return;
       const target = resolveTargetIndex(from, hover, after);
       if (target === from) return;
-      moveToIndex(orderedParts, "parts", fromId, target);
+      if (majorFilter) {
+        moveVisibleToIndex(
+          orderedRef.current,
+          "parts",
+          fromId,
+          target,
+          (p) => getPartCategory(p).major === majorFilter
+        );
+      } else {
+        moveToIndex(orderedRef.current, "parts", fromId, target);
+      }
       setOrderTick((n) => n + 1);
     },
   });
@@ -111,10 +135,65 @@ export default function Parts({ user }) {
     const next = input.trim();
     if (!next) return alert("대분류 이름을 입력하세요.");
     if (next === current) return;
+    if (majors.includes(next)) return alert(`‘${next}’ 대분류가 이미 있어요. 다른 이름을 써 주세요.`);
     const ok = renamePartMajor(current, next, parts);
     if (!ok) return alert("대분류 이름을 바꾸지 못했어요. 다시 시도해 주세요.");
     setMajorFilter(next);
     load();
+    setOrderTick((n) => n + 1);
+  }
+
+  // 파츠가 없어도 바로 쓸 수 있는 새 대분류를 목록에 넣는다.
+  function addMajor() {
+    const input = prompt("새 대분류 이름", "");
+    if (input == null) return;
+    const name = input.trim();
+    if (!name) return alert("대분류 이름을 입력하세요.");
+    if (majors.includes(name)) {
+      setMajorFilter(name);
+      return alert(`‘${name}’ 대분류는 이미 있어요. 그 대분류를 골라 두었습니다.`);
+    }
+    if (!addPartMajor(name)) return alert("대분류를 추가하지 못했어요. 다시 시도해 주세요.");
+    setMajorFilter(name);
+    setOrderTick((n) => n + 1);
+  }
+
+  const majorIndex = majorFilter ? majors.indexOf(majorFilter) : -1;
+
+  // 대분류 순서를 한 칸 앞/뒤로 옮긴다(칩을 꾹 눌러 끌어도 같은 결과).
+  function moveMajor(delta) {
+    if (majorIndex < 0) return;
+    const to = majorIndex + delta;
+    if (to < 0 || to >= majors.length) return;
+    const items = majors.map((m) => ({ id: m }));
+    moveToIndex(items, PART_MAJOR_ORDER_CATEGORY, majorFilter, to);
+    setOrderTick((n) => n + 1);
+  }
+
+  // 대분류 삭제: 파츠가 있으면 옮길 대분류를 골라 안전하게 옮긴 뒤 지운다.
+  function openDeleteMajor() {
+    if (!majorFilter) return;
+    const others = majors.filter((m) => m !== majorFilter);
+    // 기본은 ‘기타’로, 없으면 첫 다른 대분류로 옮긴다.
+    const target = others.includes(FALLBACK_MAJOR) ? FALLBACK_MAJOR : others[0] ?? FALLBACK_MAJOR;
+    const count = majorCounts.get(majorFilter) ?? 0;
+    if (count === 0) {
+      if (!confirm(`‘${majorFilter}’ 빈 대분류를 삭제할까요?`)) return;
+      removePartMajor(majorFilter, parts, target);
+      setMajorFilter("");
+      setOrderTick((n) => n + 1);
+      return;
+    }
+    setDelMajor({ name: majorFilter, count, target });
+  }
+
+  function confirmDeleteMajor() {
+    const d = delMajor;
+    if (!d) return;
+    if (d.name === d.target) return alert("파츠를 옮길 대분류를 골라 주세요.");
+    removePartMajor(d.name, parts, d.target);
+    setDelMajor(null);
+    setMajorFilter("");
     setOrderTick((n) => n + 1);
   }
 
@@ -239,26 +318,48 @@ export default function Parts({ user }) {
             전체 {orderedParts.length}
           </span>
           <div className="chip-row part-major-sort" {...majorSort.containerProps}>
-            {categories.map((c) => (
+            {majors.map((m) => (
               <span
-                key={c.major}
-                data-sort-id={c.major}
-                className={`chip sortable-chip ${majorFilter === c.major ? "on" : ""} ${majorSort.dragId === c.major ? "is-dragging" : ""}`}
-                onClick={() => setMajorFilter(majorFilter === c.major ? "" : c.major)}
+                key={m}
+                data-sort-id={m}
+                className={`chip sortable-chip ${majorFilter === m ? "on" : ""} ${majorSort.dragId === m ? "is-dragging" : ""}`}
+                onClick={() => setMajorFilter(majorFilter === m ? "" : m)}
               >
-                {c.major} <b className="chip-count">{majorCounts.get(c.major) ?? 0}</b>
+                {m} <b className="chip-count">{majorCounts.get(m) ?? 0}</b>
               </span>
             ))}
           </div>
-          {majorFilter && (
-            <button className="btn sm" onClick={renameMajor}>
-              대분류 이름 수정
-            </button>
-          )}
+          <button className="btn sm" onClick={addMajor}>+ 대분류</button>
         </div>
+
+        {majorFilter && (
+          <div className="major-tools">
+            <span className="major-name">‘{majorFilter}’ 대분류</span>
+            <button
+              className="btn sm order-btn"
+              onClick={() => moveMajor(-1)}
+              disabled={majorIndex <= 0}
+              aria-label="대분류 순서 앞으로"
+            >
+              ◀
+            </button>
+            <button
+              className="btn sm order-btn"
+              onClick={() => moveMajor(1)}
+              disabled={majorIndex < 0 || majorIndex >= majors.length - 1}
+              aria-label="대분류 순서 뒤로"
+            >
+              ▶
+            </button>
+            <button className="btn sm" onClick={renameMajor}>이름 수정</button>
+            <button className="btn sm danger" onClick={openDeleteMajor}>대분류 삭제</button>
+          </div>
+        )}
+
         <div className="hint" style={{ marginBottom: 12 }}>
-          대분류 칩을 <b>꾹 눌러</b> 좌우로 끌면 대분류 순서가 바뀌고,
-          {majorFilter ? " 전체 보기에서" : ""} 카드를 <b>꾹 눌러</b> 끌면 파츠 순서가 바뀝니다.
+          대분류 칩을 <b>꾹 눌러</b> 좌우로 끌면 대분류 순서가 바뀌고, 카드를 <b>꾹 눌러</b> 끌면
+          파츠 순서가 바뀝니다. 대분류를 골라 둔 채로 끌어도 그 안에서 순서가 바뀌어 전체 순서에
+          그대로 저장돼요.
         </div>
 
         <div className="part-grid" {...cardSort.containerProps}>
@@ -383,6 +484,38 @@ export default function Parts({ user }) {
             <button className="btn primary" onClick={save} disabled={busy}>
               {busy ? "저장 중…" : modal.mode === "new" ? "등록" : "저장"}
             </button>
+          </div>
+        </Modal>
+      )}
+
+      {delMajor && (
+        <Modal title="대분류 삭제" onClose={() => setDelMajor(null)}>
+          <div className="hint" style={{ lineHeight: 1.8 }}>
+            ‘{delMajor.name}’ 대분류를 삭제합니다.{" "}
+            {delMajor.count > 0
+              ? `이 대분류의 파츠 ${delMajor.count}개는 지우지 않고, 고른 대분류로 옮깁니다.`
+              : "파츠가 없는 빈 대분류라 바로 없어집니다."}
+          </div>
+          {delMajor.count > 0 && (
+            <div className="field" style={{ marginTop: 12 }}>
+              <label>파츠를 옮길 대분류</label>
+              <select
+                className="input"
+                value={delMajor.target}
+                onChange={(e) => setDelMajor((d) => ({ ...d, target: e.target.value }))}
+              >
+                {[...new Set([FALLBACK_MAJOR, ...majors])]
+                  .filter((m) => m !== delMajor.name)
+                  .map((m) => (
+                    <option key={m} value={m}>{m}</option>
+                  ))}
+              </select>
+              <div className="hint">파츠에 저장된 중분류는 그대로 남습니다.</div>
+            </div>
+          )}
+          <div className="modal-actions">
+            <button className="btn" onClick={() => setDelMajor(null)}>취소</button>
+            <button className="btn primary" onClick={confirmDeleteMajor}>삭제</button>
           </div>
         </Modal>
       )}

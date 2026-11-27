@@ -11,10 +11,15 @@
 //
 // 대분류 순서는 관리 화면에서 꾹 눌러 끌어 바꾸고, 기존 순서 저장소
 // (`room9_quote_order_v1`)의 `partMajors` 칸에 그대로 남긴다.
+//
+// 빈 대분류(파츠가 하나도 없는 새 대분류)도 만들 수 있도록, 파츠에서
+// 발견한 이름 말고 관리 화면에서 직접 만든 대분류 이름도 목록으로 남긴다.
+//   `room9_part_majors_v1` = ["스톤", ..., "큐빅"]  (이름 목록, 순서는 위의 partMajors)
 
 import { QUOTE_ORDER_KEY, applyOrder } from "./quoteOrder.js";
 
 export const PART_CATEGORY_KEY = "room9_part_category_v1";
+export const PART_MAJOR_LIST_KEY = "room9_part_majors_v1";
 export const PART_MAJOR_ORDER_CATEGORY = "partMajors";
 
 export const DEFAULT_MAJOR_ORDER = ["스톤", "스티커", "메탈·참", "스탬핑·크롬", "개당 아트"];
@@ -108,6 +113,54 @@ export function clearPartCategory(id) {
   return writeStore(map);
 }
 
+// 관리 화면에서 직접 만든 대분류 이름 목록(파츠가 없어도 남는다).
+function readMajorList() {
+  try {
+    const raw = localStorage.getItem(PART_MAJOR_LIST_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (!Array.isArray(parsed)) return [];
+    const out = [];
+    for (const value of parsed) {
+      const name = String(value ?? "").trim();
+      if (name && !out.includes(name)) out.push(name);
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+function writeMajorList(names) {
+  try {
+    localStorage.setItem(PART_MAJOR_LIST_KEY, JSON.stringify([...new Set(names.map(String))]));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function readMajors() {
+  return readMajorList();
+}
+
+// 지금 이 화면에서 다뤄야 하는 대분류 이름 전부.
+// 파츠에서 발견한 이름 + 직접 만든 이름을 합쳐 순서까지 맞춰 돌려준다.
+// (빈 대분류도 순서·필터·선택지에 바로 나오게 하려는 것)
+export function knownMajors(parts) {
+  const used = (parts ?? []).filter((p) => p != null).map((p) => getPartCategory(p).major);
+  return orderMajors([...used, ...readMajorList()]);
+}
+
+// 빈 대분류를 목록에 추가한다. 이미 있는 이름이면 false.
+export function addPartMajor(name) {
+  const next = String(name ?? "").trim();
+  if (!next) return false;
+  const list = readMajorList();
+  if (list.includes(next)) return false;
+  list.push(next);
+  return writeMajorList(list);
+}
+
 // 화면에 보여줄 대분류 순서. 기본 순서를 먼저 따르고, 관리 화면에서
 // 꾹 눌러 바꾼 순서가 저장돼 있으면 그것을 먼저 쓴다.
 export function orderMajors(majors) {
@@ -127,6 +180,7 @@ export function orderMajors(majors) {
 // 대분류 이름을 한 번에 바꾼다. 그 대분류에 속한 파츠들의 major만 새 이름으로 바꾸고
 // 중분류(minor)는 그대로 둔다. 순서 배열(partMajors)에서도 같은 자리에 새 이름을 넣는다.
 // 저장값 없이 이름으로 분류되던 파츠도 이때 새 이름으로 저장해, 이후에도 같은 분류로 남는다.
+// 파츠가 없는 빈 대분류도 이름 목록에서 함께 바뀐다.
 export function renamePartMajor(oldMajor, newMajor, parts = []) {
   const from = String(oldMajor ?? "").trim();
   const to = String(newMajor ?? "").trim();
@@ -154,7 +208,70 @@ export function renamePartMajor(oldMajor, newMajor, parts = []) {
   if (changed) writeStore(map);
 
   const orderChanged = renameMajorInOrder(from, to);
-  return changed || orderChanged;
+  const listChanged = renameMajorInList(from, to);
+  return changed || orderChanged || listChanged;
+}
+
+// 이름 목록(빈 대분류 포함)에서도 같은 자리를 지키며 이름만 바꾼다.
+function renameMajorInList(oldMajor, newMajor) {
+  const list = readMajorList();
+  const at = list.indexOf(oldMajor);
+  if (at < 0) return false;
+  const next = [...list];
+  next[at] = newMajor;
+  return writeMajorList(next.filter((m, i) => next.indexOf(m) === i));
+}
+
+// 대분류를 목록에서 지운다(파츠는 다른 대분류로 옮긴 뒤 호출한다).
+export function removePartMajor(major, parts = [], target = FALLBACK_MAJOR) {
+  const from = String(major ?? "").trim();
+  const to = String(target ?? "").trim() || FALLBACK_MAJOR;
+  if (!from || from === to) return false;
+
+  const members = (parts ?? [])
+    .filter((p) => p != null)
+    .filter((p) => getPartCategory(p).major === from);
+
+  const map = readStore();
+  let changed = false;
+  for (const [id, value] of Object.entries(map)) {
+    if (value.major !== from) continue;
+    map[id] = { ...value, major: to };
+    changed = true;
+  }
+  for (const p of members) {
+    const id = typeof p === "object" ? p.id : p;
+    if (id == null) continue;
+    const key = String(id);
+    const minor = map[key]?.minor ?? getPartCategory(p).minor;
+    map[key] = { major: to, minor };
+    changed = true;
+  }
+  if (changed) writeStore(map);
+
+  const list = readMajorList().filter((m) => m !== from);
+  if (to && !list.includes(to)) list.push(to);
+  writeMajorList(list);
+  removeMajorFromOrder(from);
+  return true;
+}
+
+// 저장된 대분류 순서에서 지운 대분류를 뺀다.
+function removeMajorFromOrder(major) {
+  try {
+    const raw = localStorage.getItem(QUOTE_ORDER_KEY);
+    const store = raw ? JSON.parse(raw) : null;
+    if (!store || typeof store !== "object" || Array.isArray(store)) return false;
+    const order = store[PART_MAJOR_ORDER_CATEGORY];
+    if (!Array.isArray(order)) return false;
+    const next = order.filter((m) => String(m) !== String(major));
+    if (next.length === order.length) return false;
+    store[PART_MAJOR_ORDER_CATEGORY] = next;
+    localStorage.setItem(QUOTE_ORDER_KEY, JSON.stringify(store));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // 저장된 대분류 순서에서 이름만 바꿔 같은 자리를 지킨다.

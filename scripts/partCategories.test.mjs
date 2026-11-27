@@ -19,11 +19,16 @@ globalThis.localStorage = makeLocalStorage();
 
 const {
   PART_CATEGORY_KEY,
+  PART_MAJOR_LIST_KEY,
   PART_MAJOR_ORDER_CATEGORY,
   DEFAULT_MAJOR_ORDER,
   FALLBACK_MAJOR,
+  addPartMajor,
   defaultPartCategory,
   getPartCategory,
+  knownMajors,
+  readMajors,
+  removePartMajor,
   setPartCategory,
   clearPartCategory,
   collectCategories,
@@ -31,6 +36,7 @@ const {
   orderMajors,
   renamePartMajor,
 } = await import("../src/pages/quote/partCategories.js");
+const { moveToIndex } = await import("../src/pages/quote/quoteOrder.js");
 const { ROOM9_PRESET } = await import("../src/pages/quote/room9Preset.js");
 
 const results = [];
@@ -240,6 +246,81 @@ test("renamePartMajor: 빈 이름·같은 이름·없는 분류는 바꾸지 않
   assert.equal(renamePartMajor("스톤", "스톤", parts), false);
   assert.equal(renamePartMajor("없는분류", "새분류", parts), false);
   assert.equal(getPartCategory(parts[0]).major, "스톤");
+});
+
+test("빈 대분류를 추가하면 목록·필터 순서·선택지에 바로 들어간다", () => {
+  globalThis.localStorage.removeItem(PART_CATEGORY_KEY);
+  globalThis.localStorage.removeItem(PART_MAJOR_LIST_KEY);
+  globalThis.localStorage.removeItem("room9_quote_order_v1");
+  const parts = [{ id: "a1", name: "스와 S" }, { id: "a2", name: "크롬" }];
+  assert.equal(addPartMajor("큐빅"), true);
+  assert.equal(addPartMajor("  큐빅  "), false, "같은 이름은 다시 안 들어감");
+  assert.equal(addPartMajor("   "), false, "빈 이름은 안 들어감");
+  assert.deepEqual(readMajors(), ["큐빅"]);
+  assert.equal(PART_MAJOR_LIST_KEY, "room9_part_majors_v1");
+  const majors = knownMajors(parts);
+  assert.ok(majors.includes("큐빅"));
+  assert.deepEqual(majors.filter((m) => m !== "큐빅"), ["스톤", "스탬핑·크롬"]);
+  globalThis.localStorage.removeItem(PART_MAJOR_LIST_KEY);
+});
+
+test("파츠가 없는 빈 대분류도 이름을 바꿀 수 있다", () => {
+  globalThis.localStorage.removeItem(PART_CATEGORY_KEY);
+  globalThis.localStorage.removeItem(PART_MAJOR_LIST_KEY);
+  globalThis.localStorage.removeItem("room9_quote_order_v1");
+  addPartMajor("큐빅");
+  assert.equal(renamePartMajor("큐빅", "큐빅스톤", []), true);
+  assert.deepEqual(readMajors(), ["큐빅스톤"]);
+  assert.ok(knownMajors([]).includes("큐빅스톤"));
+  globalThis.localStorage.removeItem(PART_MAJOR_LIST_KEY);
+});
+
+test("removePartMajor: 파츠는 고른 대분류로 옮기고 이름은 목록·순서에서 빠진다", () => {
+  globalThis.localStorage.removeItem(PART_CATEGORY_KEY);
+  globalThis.localStorage.removeItem(PART_MAJOR_LIST_KEY);
+  globalThis.localStorage.setItem(
+    "room9_quote_order_v1",
+    JSON.stringify({ [PART_MAJOR_ORDER_CATEGORY]: ["스톤", "스티커", "메탈·참", "스탬핑·크롬", "개당 아트"] })
+  );
+  addPartMajor("스톤");
+  const parts = [
+    { id: "d1", name: "스와 M" },
+    { id: "d2", name: "볼참 S" },
+    { id: "d3", name: "크롬" },
+  ];
+  setPartCategory("d2", "스톤", "볼참");
+
+  assert.equal(removePartMajor("스톤", parts, "기타"), true);
+  // 파츠 자체는 지우지 않고 옮기며, 중분류는 그대로 둔다
+  assert.deepEqual(getPartCategory(parts[0]), { major: "기타", minor: "스와" });
+  assert.deepEqual(getPartCategory(parts[1]), { major: "기타", minor: "볼참" });
+  assert.equal(getPartCategory(parts[2]).major, "스탬핑·크롬");
+  // 목록·순서에서 빠진다
+  assert.ok(!readMajors().includes("스톤"));
+  assert.ok(!knownMajors(parts).includes("스톤"));
+  assert.ok(knownMajors(parts).includes("기타"));
+  const store = JSON.parse(globalThis.localStorage.getItem("room9_quote_order_v1"));
+  assert.deepEqual(store[PART_MAJOR_ORDER_CATEGORY], ["스티커", "메탈·참", "스탬핑·크롬", "개당 아트"]);
+  assert.equal(removePartMajor("기타", parts, "기타"), false);
+  globalThis.localStorage.removeItem("room9_quote_order_v1");
+  globalThis.localStorage.removeItem(PART_MAJOR_LIST_KEY);
+  globalThis.localStorage.removeItem(PART_CATEGORY_KEY);
+});
+
+test("견적 화면(groupParts)도 저장한 대분류 순서를 그대로 따른다", () => {
+  globalThis.localStorage.removeItem(PART_CATEGORY_KEY);
+  globalThis.localStorage.removeItem(PART_MAJOR_LIST_KEY);
+  globalThis.localStorage.removeItem("room9_quote_order_v1");
+  const parts = [
+    { id: "g1", name: "스와 S" },
+    { id: "g2", name: "크롬" },
+    { id: "g3", name: "스티커 S" },
+  ];
+  assert.deepEqual(groupParts(parts).map((g) => g.major), ["스톤", "스티커", "스탬핑·크롬"]);
+  const items = knownMajors(parts).map((m) => ({ id: m }));
+  moveToIndex(items, PART_MAJOR_ORDER_CATEGORY, "스탬핑·크롬", 0);
+  assert.deepEqual(groupParts(parts).map((g) => g.major), ["스탬핑·크롬", "스톤", "스티커"]);
+  globalThis.localStorage.removeItem("room9_quote_order_v1");
 });
 
 const failed = results.filter((r) => !r.ok);for (const r of results) console.log(`${r.ok ? "PASS" : "FAIL"}  ${r.name}${r.ok ? "" : `\n      ${r.error}`}`);
