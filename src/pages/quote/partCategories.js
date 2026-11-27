@@ -12,7 +12,7 @@
 // 대분류 순서는 관리 화면에서 꾹 눌러 끌어 바꾸고, 기존 순서 저장소
 // (`room9_quote_order_v1`)의 `partMajors` 칸에 그대로 남긴다.
 
-import { applyOrder } from "./quoteOrder.js";
+import { QUOTE_ORDER_KEY, applyOrder } from "./quoteOrder.js";
 
 export const PART_CATEGORY_KEY = "room9_part_category_v1";
 export const PART_MAJOR_ORDER_CATEGORY = "partMajors";
@@ -122,6 +122,64 @@ export function orderMajors(majors) {
     .map((x) => x.m);
   if (base.length === 0) return base;
   return applyOrder(base.map((m) => ({ id: m })), PART_MAJOR_ORDER_CATEGORY).map((x) => x.id);
+}
+
+// 대분류 이름을 한 번에 바꾼다. 그 대분류에 속한 파츠들의 major만 새 이름으로 바꾸고
+// 중분류(minor)는 그대로 둔다. 순서 배열(partMajors)에서도 같은 자리에 새 이름을 넣는다.
+// 저장값 없이 이름으로 분류되던 파츠도 이때 새 이름으로 저장해, 이후에도 같은 분류로 남는다.
+export function renamePartMajor(oldMajor, newMajor, parts = []) {
+  const from = String(oldMajor ?? "").trim();
+  const to = String(newMajor ?? "").trim();
+  if (!from || !to || from === to) return false;
+
+  const members = (parts ?? [])
+    .filter((p) => p != null)
+    .filter((p) => getPartCategory(p).major === from);
+
+  const map = readStore();
+  let changed = false;
+  for (const [id, value] of Object.entries(map)) {
+    if (value.major !== from) continue;
+    map[id] = { ...value, major: to };
+    changed = true;
+  }
+  for (const p of members) {
+    const id = typeof p === "object" ? p.id : p;
+    if (id == null) continue;
+    const key = String(id);
+    const minor = map[key]?.minor ?? getPartCategory(p).minor;
+    map[key] = { major: to, minor };
+    changed = true;
+  }
+  if (changed) writeStore(map);
+
+  const orderChanged = renameMajorInOrder(from, to);
+  return changed || orderChanged;
+}
+
+// 저장된 대분류 순서에서 이름만 바꿔 같은 자리를 지킨다.
+function renameMajorInOrder(oldMajor, newMajor) {
+  try {
+    const raw = localStorage.getItem(QUOTE_ORDER_KEY);
+    const store = raw ? JSON.parse(raw) : null;
+    if (!store || typeof store !== "object" || Array.isArray(store)) return false;
+    const order = store[PART_MAJOR_ORDER_CATEGORY];
+    if (!Array.isArray(order)) return false;
+    let changed = false;
+    const next = order.map((m) => {
+      if (String(m) !== oldMajor) return m;
+      changed = true;
+      return newMajor;
+    });
+    if (!changed) return false;
+    const unique = [...new Set(next.map(String))];
+    store[PART_MAJOR_ORDER_CATEGORY] = unique;
+    localStorage.setItem(QUOTE_ORDER_KEY, JSON.stringify(store));
+    return true;
+  } catch {
+    // 순서 저장소를 읽지 못해도 분류 이름 변경은 그대로 둔다.
+    return false;
+  }
 }
 
 // 파츠 배열을 대분류 → 중분류로 묶는다. 파츠 순서(견적 순서)는 그대로 지킨다.

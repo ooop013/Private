@@ -29,6 +29,7 @@ const {
   collectCategories,
   groupParts,
   orderMajors,
+  renamePartMajor,
 } = await import("../src/pages/quote/partCategories.js");
 const { ROOM9_PRESET } = await import("../src/pages/quote/room9Preset.js");
 
@@ -191,7 +192,56 @@ test("collectCategories가 대분류와 그 중분류 목록을 낸다", () => {
   globalThis.localStorage.removeItem(PART_CATEGORY_KEY);
 });
 
-const failed = results.filter((r) => !r.ok);
-for (const r of results) console.log(`${r.ok ? "PASS" : "FAIL"}  ${r.name}${r.ok ? "" : `\n      ${r.error}`}`);
+test("renamePartMajor: 그 대분류 파츠 전부와 순서 배열이 같은 자리에서 바뀐다", () => {
+  globalThis.localStorage.removeItem(PART_CATEGORY_KEY);
+  globalThis.localStorage.setItem(
+    "room9_quote_order_v1",
+    JSON.stringify({ [PART_MAJOR_ORDER_CATEGORY]: ["개당 아트", "스톤", "스티커", "메탈·참", "스탬핑·크롬"] })
+  );
+  const parts = [
+    { id: "r1", name: "스와 M" },
+    { id: "r2", name: "볼참 S" },
+    { id: "r3", name: "크롬" },
+  ];
+  setPartCategory("r2", "스톤", "볼참");
+
+  assert.equal(renamePartMajor("스톤", "스톤·큐빅", parts), true);
+  // 저장값이 없던 파츠도 새 이름으로 저장된다
+  assert.deepEqual(getPartCategory(parts[0]), { major: "스톤·큐빅", minor: "스와" });
+  // 기존 중분류는 그대로 유지된다
+  assert.deepEqual(getPartCategory(parts[1]), { major: "스톤·큐빅", minor: "볼참" });
+  assert.equal(getPartCategory(parts[2]).major, "스탬핑·크롬");
+
+  const saved = JSON.parse(globalThis.localStorage.getItem(PART_CATEGORY_KEY));
+  assert.equal(saved.r1.major, "스톤·큐빅");
+  assert.equal(saved.r2.minor, "볼참");
+
+  const store = JSON.parse(globalThis.localStorage.getItem("room9_quote_order_v1"));
+  assert.deepEqual(store[PART_MAJOR_ORDER_CATEGORY], [
+    "개당 아트",
+    "스톤·큐빅",
+    "스티커",
+    "메탈·참",
+    "스탬핑·크롬",
+  ]);
+  assert.deepEqual(
+    collectCategories(parts).map((c) => c.major)[0],
+    "스톤·큐빅"
+  );
+  globalThis.localStorage.removeItem("room9_quote_order_v1");
+  globalThis.localStorage.removeItem(PART_CATEGORY_KEY);
+});
+
+test("renamePartMajor: 빈 이름·같은 이름·없는 분류는 바꾸지 않는다", () => {
+  globalThis.localStorage.removeItem(PART_CATEGORY_KEY);
+  globalThis.localStorage.removeItem("room9_quote_order_v1");
+  const parts = [{ id: "n1", name: "스와 S" }];
+  assert.equal(renamePartMajor("스톤", "  ", parts), false);
+  assert.equal(renamePartMajor("스톤", "스톤", parts), false);
+  assert.equal(renamePartMajor("없는분류", "새분류", parts), false);
+  assert.equal(getPartCategory(parts[0]).major, "스톤");
+});
+
+const failed = results.filter((r) => !r.ok);for (const r of results) console.log(`${r.ok ? "PASS" : "FAIL"}  ${r.name}${r.ok ? "" : `\n      ${r.error}`}`);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 if (failed.length) process.exit(1);

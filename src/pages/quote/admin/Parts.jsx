@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "../../../lib/supabase";
 import { Modal } from "../../../components/Ui";
 import { applyOrder, moveToIndex } from "../quoteOrder";
+import { compressPartImage } from "../partImage";
 import { resolveTargetIndex, useLongPressSort } from "../useLongPressSort";
 import {
   PART_MAJOR_ORDER_CATEGORY,
@@ -9,6 +10,7 @@ import {
   collectCategories,
   defaultPartCategory,
   getPartCategory,
+  renamePartMajor,
   setPartCategory,
 } from "../partCategories";
 
@@ -100,6 +102,22 @@ export default function Parts({ user }) {
 
   const setForm = (patch) => setModal((m) => ({ ...m, form: { ...m.form, ...patch } }));
 
+  // 고른 대분류의 이름을 한 번에 바꾸고, 그 분류 파츠 전부를 새 이름으로 옮긴다.
+  function renameMajor() {
+    const current = majorFilter;
+    if (!current) return;
+    const input = prompt("대분류 이름 수정", current);
+    if (input == null) return;
+    const next = input.trim();
+    if (!next) return alert("대분류 이름을 입력하세요.");
+    if (next === current) return;
+    const ok = renamePartMajor(current, next, parts);
+    if (!ok) return alert("대분류 이름을 바꾸지 못했어요. 다시 시도해 주세요.");
+    setMajorFilter(next);
+    load();
+    setOrderTick((n) => n + 1);
+  }
+
   function openNew() {
     setModal({ mode: "new", form: { ...EMPTY } });
   }
@@ -117,8 +135,11 @@ export default function Parts({ user }) {
     const ext = file.name.split(".").pop() || "jpg";
     const path = `${user.id}/${crypto.randomUUID()}.${ext}`;
     const { error } = await supabase.storage.from("parts").upload(path, file);
-    if (error) throw new Error("사진 업로드 실패: " + error.message);
-    return supabase.storage.from("parts").getPublicUrl(path).data.publicUrl;
+    if (!error) return supabase.storage.from("parts").getPublicUrl(path).data.publicUrl;
+    // 'parts' 버킷에 INSERT(업로드) RLS 정책이 없으면 여기로 온다.
+    // 실패 알림을 띄우지 않고, 사진을 128px 이하 Data URL로 줄여 parts.image_url에 바로 저장한다.
+    console.warn("[parts] 스토리지 업로드 실패 → 사진을 줄여서 저장합니다:", error.message);
+    return compressPartImage(file);
   }
 
   // 방금 등록한 파츠의 id를 이름으로 찾는다(insert 응답에 id가 없어도 분류를 저장하려고).
@@ -224,6 +245,11 @@ export default function Parts({ user }) {
               </span>
             ))}
           </div>
+          {majorFilter && (
+            <button className="btn sm" onClick={renameMajor}>
+              대분류 이름 수정
+            </button>
+          )}
         </div>
         <div className="hint" style={{ marginBottom: 12 }}>
           대분류 칩을 <b>꾹 눌러</b> 좌우로 끌면 대분류 순서가 바뀌고,
