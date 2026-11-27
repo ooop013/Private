@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "../../lib/supabase";
-import { today, won } from "../../lib/utils";
-import { getBaseMenuOptions } from "./baseMenuOptions";
+import { today, onEnter, won } from "../../lib/utils";
+import { getBaseMenuOptions, parsePrice } from "./baseMenuOptions";
 import { isCareAddon } from "./addonGroups";
 import { applyOrder } from "./quoteOrder";
 
@@ -22,6 +22,47 @@ function matchName(name, keyword) {
   const k = keyword.trim().toLowerCase();
   if (!k) return true;
   return String(name).toLowerCase().includes(k);
+}
+
+// 세부 옵션의 추가/할인 금액 표기: 0원은 생략, +3,000원 / -3,000원
+function optionAmountTag(price) {
+  const n = Math.round(Number(price) || 0);
+  if (n === 0) return "";
+  return `(${n > 0 ? "+" : ""}${won(n)})`;
+}
+
+// 금액 합계 옆 표기: +3,000원 / -3,000원 / 0원이면 문구 생략
+function signedAmount(amount) {
+  return `${amount > 0 ? "+" : ""}${won(amount)}`;
+}
+
+// 이달아가격할인 쿠폰: 발급한 쿠폰 목록은 이 브라우저에 남긴다.
+const IDALA_COUPON_KEY = "room9_idala_coupons_v1";
+const IDALA_COUPON_LABEL = "이달아가격할인";
+
+function readIdalaCoupons() {
+  try {
+    const raw = localStorage.getItem(IDALA_COUPON_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map((c) => ({
+        id: String(c?.id ?? crypto.randomUUID()),
+        label: IDALA_COUPON_LABEL,
+        amount: Math.round(Number(c?.amount) || 0),
+      }))
+      .filter((c) => c.amount > 0);
+  } catch {
+    return [];
+  }
+}
+
+function writeIdalaCoupons(list) {
+  try {
+    localStorage.setItem(IDALA_COUPON_KEY, JSON.stringify(list));
+  } catch {
+    // 저장 공간이 없으면 이번 화면에서만 쓰도록 둔다.
+  }
 }
 
 // 추가메뉴·추가 옵션 칩: 누르면 켜지고, 켜진 항목에는 − 수량 + 스테퍼가 붙는다.
@@ -55,6 +96,10 @@ export default function Builder({ user }) {
   const [partQty, setPartQty] = useState({});
   const [selectedDiscount, setSelectedDiscount] = useState("none");
   const [flatDiscount, setFlatDiscount] = useState("0");
+  const [coupons, setCoupons] = useState(readIdalaCoupons);
+  const [appliedCouponId, setAppliedCouponId] = useState("");
+  const [couponAmount, setCouponAmount] = useState("");
+  const [targetAmount, setTargetAmount] = useState("");
   const [baseSearch, setBaseSearch] = useState("");
   const [addonSearch, setAddonSearch] = useState("");
   const [careSearch, setCareSearch] = useState("");
@@ -217,12 +262,74 @@ export default function Builder({ user }) {
   );
   const discount = allDiscounts.find((d) => d.id === selectedDiscount) ?? allDiscounts[0];
   const percentAmount = subtotal * (Number(discount.percent) / 100);
-  const flatAmount = Math.max(0, Math.round(Number(flatDiscount) || 0));
+  const flatAmount = Math.max(0, Math.round(parsePrice(flatDiscount)));
   const discountAmount = percentAmount + flatAmount;
   const rawTotal = subtotal - discountAmount;
   const total = Math.max(0, rawTotal);
   const overDiscounted = rawTotal < 0;
   const hasMissingTier = selectedParts.some((p) => p.price == null);
+
+  // 적용 중인 이달아가격할인 쿠폰. 금액을 직접 고치면 쿠폰 적용은 풀린다.
+  const appliedCoupon = coupons.find((c) => c.id === appliedCouponId) ?? null;
+  const flatLabel = appliedCoupon ? appliedCoupon.label : "정액 할인";
+  const discountLabels = [];
+  if (Number(discount.percent) > 0) discountLabels.push(`${discount.label} (${won(-percentAmount)})`);
+  if (flatAmount > 0) discountLabels.push(`${flatLabel} (${won(-flatAmount)})`);
+  const discountSummary = discountLabels.length
+    ? `${discountLabels.join(" + ")}${discountLabels.length > 1 ? ` = ${won(-discountAmount)}` : ""}`
+    : discount.label;
+
+  function clearCoupon() {
+    setAppliedCouponId("");
+  }
+
+  // 쿠폰 발급: 금액을 받아 칩으로 남기고 바로 이 견적에 적용한다.
+  function issueIdalaCoupon() {
+    const amount = Math.round(parsePrice(couponAmount));
+    if (amount <= 0) {
+      alert("이달아가격할인 쿠폰 금액을 입력하세요. (예: 10000)");
+      return;
+    }
+    const coupon = { id: crypto.randomUUID(), label: IDALA_COUPON_LABEL, amount };
+    const next = [coupon, ...coupons];
+    setCoupons(next);
+    writeIdalaCoupons(next);
+    setAppliedCouponId(coupon.id);
+    setFlatDiscount(String(amount));
+    setCouponAmount("");
+  }
+
+  function applyIdalaCoupon(coupon) {
+    setAppliedCouponId(coupon.id);
+    setFlatDiscount(String(coupon.amount));
+  }
+
+  function removeIdalaCoupon(coupon) {
+    const next = coupons.filter((c) => c.id !== coupon.id);
+    setCoupons(next);
+    writeIdalaCoupons(next);
+    if (appliedCouponId === coupon.id) {
+      setAppliedCouponId("");
+      setFlatDiscount("0");
+    }
+  }
+
+  // 최종 금액을 목표 이달아가(예: 69,000원)에 딱 맞게 만드는 정액 할인을 계산한다.
+  function matchIdalaTarget() {
+    const target = Math.round(parsePrice(targetAmount));
+    if (target <= 0) {
+      alert("맞출 목표 금액을 입력하세요. (예: 69000)");
+      return;
+    }
+    const beforeFlat = subtotal - percentAmount;
+    const needed = Math.round(beforeFlat - target);
+    if (needed < 0) {
+      alert(`목표 금액이 할인 전 금액(${won(beforeFlat)})보다 커서 맞출 수 없어요.`);
+      return;
+    }
+    setAppliedCouponId("");
+    setFlatDiscount(String(needed));
+  }
 
   function resetForm() {
     setSelectedBase("");
@@ -231,6 +338,9 @@ export default function Builder({ user }) {
     setPartQty({});
     setSelectedDiscount("none");
     setFlatDiscount("0");
+    setAppliedCouponId("");
+    setCouponAmount("");
+    setTargetAmount("");
     setCopied(false);
   }
 
@@ -243,6 +353,10 @@ export default function Builder({ user }) {
   function quoteText() {
     const lines = ["[Room9 예상 견적 안내]"];
     lines.push(`• 기본: ${baseMenu ? `${baseLabel} ${won(baseTotal)}` : "선택 안 함"}`);
+    const pricedOptions = chosenOptions.filter((o) => Math.round(Number(o.price) || 0) !== 0);
+    if (pricedOptions.length) {
+      lines.push(`• 세부 옵션: ${pricedOptions.map((o) => `${o.label} ${optionAmountTag(o.price)}`).join(", ")}`);
+    }
     if (addons.length) {
       lines.push(`• 추가: ${addons.map(lineItem).join(", ")}`);
     }
@@ -255,10 +369,7 @@ export default function Builder({ user }) {
       );
     }
     if (discountAmount > 0) {
-      const labels = [];
-      if (Number(discount.percent) > 0) labels.push(discount.label);
-      if (flatAmount > 0) labels.push(`정액 ${won(flatAmount)}`);
-      lines.push(`• 할인: ${labels.join(" + ")} (−${won(discountAmount)})`);
+      lines.push(`• 할인: ${discountSummary}`);
     }
     lines.push(`▶ 총 예상 금액: ${won(total)}`);
     lines.push("* 실제 손톱 상태·디자인 디테일에 따라 현장 상담 후 조정될 수 있습니다.");
@@ -295,7 +406,7 @@ export default function Builder({ user }) {
     if (!selectedBase) return alert("기본메뉴를 선택하세요.");
     setBusy(true);
     const memoParts = [];
-    if (flatAmount > 0) memoParts.push(`정액할인 ${flatAmount.toLocaleString("ko-KR")}원`);
+    if (discountLabels.length) memoParts.push(discountLabels.join(" + "));
     const payload = {
       user_id: user.id,
       quote_date: today(),
@@ -358,7 +469,7 @@ export default function Builder({ user }) {
                 <span key={o.id}
                   className={`chip ${selectedOptions.includes(o.id) ? "on" : ""}`}
                   onClick={() => toggleOption(o.id)}>
-                  {o.label}{Number(o.price) > 0 ? ` +${won(o.price)}` : ""}
+                  {o.label}{optionAmountTag(o.price) ? ` ${optionAmountTag(o.price)}` : ""}
                 </span>
               ))}
             </div>
@@ -440,21 +551,74 @@ export default function Builder({ user }) {
             { value: "5000", label: "5,000원 쿠폰" },
           ].map((f) => (
             <span key={f.value}
-              className={`chip ${String(flatAmount) === f.value ? "on" : ""}`}
-              onClick={() => setFlatDiscount(f.value)}>
+              className={`chip ${!appliedCoupon && String(flatAmount) === f.value ? "on" : ""}`}
+              onClick={() => { clearCoupon(); setFlatDiscount(f.value); }}>
               {f.label}
             </span>
           ))}
           <input
             className="input sm r"
-            type="number"
-            min="0"
-            step="1000"
+            type="text"
+            inputMode="numeric"
             placeholder="직접 입력"
             value={flatDiscount}
-            onChange={(e) => setFlatDiscount(e.target.value)}
+            onChange={(e) => { clearCoupon(); setFlatDiscount(e.target.value); }}
             style={{ width: 120 }}
           />
+        </div>
+
+        <div className="subhead">이달아가격할인 쿠폰</div>
+        <div className="chip-row">
+          <input
+            className="input sm r"
+            type="text"
+            inputMode="numeric"
+            placeholder="할인 금액 (예: 10000)"
+            value={couponAmount}
+            onChange={(e) => setCouponAmount(e.target.value)}
+            onKeyDown={(e) => onEnter(e, issueIdalaCoupon)}
+            style={{ width: 180 }}
+          />
+          <button className="btn sm primary" onClick={issueIdalaCoupon}>
+            이달아가격할인 쿠폰 발급
+          </button>
+        </div>
+        {coupons.length > 0 ? (
+          <div className="chip-row" style={{ marginTop: 8 }}>
+            {coupons.map((c) => (
+              <span key={c.id} className={`chip ${appliedCouponId === c.id ? "on" : ""}`}>
+                <span onClick={() => applyIdalaCoupon(c)}>
+                  {c.label} · {won(c.amount)}
+                </span>
+                <button type="button" className="x"
+                  onClick={() => removeIdalaCoupon(c)} aria-label="쿠폰 삭제">×</button>
+              </span>
+            ))}
+          </div>
+        ) : (
+          <div className="hint" style={{ marginTop: 6 }}>
+            금액을 넣고 발급을 누르면 바로 이 견적에 적용되고, 칩은 새로고침해도 남아 있어요.
+          </div>
+        )}
+
+        <div className="subhead">목표 이달아가로 맞추기</div>
+        <div className="chip-row">
+          <input
+            className="input sm r"
+            type="text"
+            inputMode="numeric"
+            placeholder="목표 금액 (예: 69000)"
+            value={targetAmount}
+            onChange={(e) => setTargetAmount(e.target.value)}
+            onKeyDown={(e) => onEnter(e, matchIdalaTarget)}
+            style={{ width: 180 }}
+          />
+          <button className="btn sm" onClick={matchIdalaTarget}>
+            목표 이달아가로 맞추기
+          </button>
+        </div>
+        <div className="hint" style={{ marginTop: 6 }}>
+          할인 전 금액에서 목표 금액만큼 남도록 정액 할인을 자동으로 계산해요.
         </div>
       </div>
 
@@ -484,12 +648,12 @@ export default function Builder({ user }) {
         <h3>견적 요약</h3>
         <div className="summary-row"><span>기본메뉴</span><span>{baseMenu ? `${baseLabel} · ${won(baseTotal)}` : "선택 안 함"}</span></div>
         {chosenOptions.length > 0 && (
-          <div className="summary-row"><span>세부옵션</span><span>{chosenOptions.map((o) => o.label).join(", ")} · {optionAmount > 0 ? `+${won(optionAmount)}` : "추가금 없음"}</span></div>
+          <div className="summary-row"><span>세부옵션</span><span>{chosenOptions.map((o) => `${o.label}${optionAmountTag(o.price) ? ` ${optionAmountTag(o.price)}` : ""}`).join(", ")} · {optionAmount === 0 ? "추가금 없음" : signedAmount(optionAmount)}</span></div>
         )}
         <div className="summary-row"><span>추가메뉴</span><span>{addons.length ? `${addons.map(withQty).join(", ")} · ${won(addonAmount)}` : "없음"}</span></div>
         <div className="summary-row"><span>추가 옵션</span><span>{carePicks.length ? `${carePicks.map(withQty).join(", ")} · ${won(careAmount)}` : "없음"}</span></div>
         <div className="summary-row"><span>파츠</span><span>{selectedParts.length ? `${selectedParts.map((p) => `${p.name} ${p.qty}개`).join(", ")} · ${won(partsAmount)}` : "없음"}</span></div>
-        <div className="summary-row"><span>할인</span><span>{discountAmount > 0 ? `${Number(discount.percent) > 0 ? discount.label : ""}${Number(discount.percent) > 0 && flatAmount > 0 ? " + " : ""}${flatAmount > 0 ? `정액 ${won(flatAmount)}` : ""} (−${won(discountAmount)})` : discount.label}</span></div>
+        <div className="summary-row"><span>할인</span><span>{discountAmount > 0 ? discountSummary : discount.label}</span></div>
         {hasMissingTier && (
           <div className="hint" style={{ color: "var(--danger)" }}>
             선택한 수량에 대한 가격 규칙이 없는 파츠가 있어 0원으로 계산됐습니다. 가격표 관리에서 티어를 추가하세요.
@@ -497,7 +661,7 @@ export default function Builder({ user }) {
         )}
         {overDiscounted && (
           <div className="hint" style={{ color: "var(--danger)" }}>
-            할인 합계가 금액보다 커서 최종 금액을 0원으로 처리했습니다.
+            할인·마이너스 옵션 합계가 금액보다 커서 최종 금액을 0원으로 처리했습니다.
           </div>
         )}
         <div className="summary-total">

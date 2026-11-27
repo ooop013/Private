@@ -821,6 +821,10 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 26px;
 .chip-qty b { min-width: 14px; text-align: center; font-family: var(--font-num); }
 .order-btns { display: inline-flex; gap: 4px; }
 .order-btns .btn.sm { padding: 2px 5px; min-width: 26px; }
+/* 세부 옵션 금액 입력: 폰 키패드에 -가 없어도 ± 버튼으로 부호를 바꾼다. */
+.price-input { display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.price-input .input.sm { width: 128px; }
+.price-input .sign-btn { min-width: 30px; padding: 4px 6px; font-weight: 700; }
 .copy-toast {
   position: fixed;
   left: 50%;

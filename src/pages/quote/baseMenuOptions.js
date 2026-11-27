@@ -42,11 +42,23 @@ function writeStore(store) {
   }
 }
 
+// 금액 입력값을 숫자로 바꾼다. 마이너스(-, −) 금액도 그대로 받는다.
+// 쉼표·공백이 섞여도 읽고, 읽을 수 없는 값은 0원으로 둔다.
+export function parsePrice(value) {
+  const raw = String(value ?? "")
+    .trim()
+    .replace(/[,\s]/g, "")
+    .replace(/[−–—]/g, "-");
+  if (!raw || raw === "-") return 0;
+  const n = Number(raw);
+  return Number.isFinite(n) ? Math.round(n) : 0;
+}
+
 function normalizeOption(option) {
   return {
     id: String(option.id ?? crypto.randomUUID()),
     label: String(option.label ?? "").trim(),
-    price: Math.max(0, Math.round(Number(option.price) || 0)),
+    price: parsePrice(option.price),
   };
 }
 

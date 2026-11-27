@@ -7,6 +7,7 @@ import {
   saveBaseMenuOptions,
   renameBaseMenuOptions,
   newBaseMenuOption,
+  parsePrice,
 } from "../baseMenuOptions";
 import { splitAddons } from "../addonGroups";
 import { applyOrder, moveInOrder } from "../quoteOrder";
@@ -143,6 +144,14 @@ export default function Menus({ user }) {
     setOptionRows((rows) => rows.map((o) => (o.id === id ? { ...o, ...patch } : o)));
   }
 
+  // 폰 숫자 키패드에는 -가 없을 때가 있어서, ± 버튼으로 부호를 바꿀 수 있게 한다.
+  function flipSign(o) {
+    const raw = String(o.price ?? "").trim();
+    if (raw.startsWith("-") || raw.startsWith("−")) patchOption(o.id, { price: raw.slice(1) });
+    else if (raw) patchOption(o.id, { price: `-${raw}` });
+    else patchOption(o.id, { price: "-" });
+  }
+
   function saveOptions() {
     if (!optionMenu) return;
     const cleaned = optionRows
@@ -194,11 +203,13 @@ export default function Menus({ user }) {
         <Modal title={`세부 옵션 · ${optionMenu.name}`} wide onClose={() => setOptionMenu(null)}>
           <div className="hint" style={{ marginBottom: 14 }}>
             이 메뉴를 고르면 견적 작성 화면에 아래 옵션 칩이 펼쳐집니다.
-            추가금을 넣으면 견적 합계에 함께 더해져요.
+            추가/할인 금액을 넣으면 견적 합계에 함께 반영돼요.
+            금액은 <b>3000</b>처럼 넣으면 더해지고, <b>-3000</b>처럼 마이너스로 넣으면 그만큼 깎여요.
+            폰에서는 입력칸 옆 <b>±</b> 버튼으로 부호를 바꿀 수 있어요.
           </div>
           <table className="table">
             <thead>
-              <tr><th>옵션 이름</th><th className="r">추가금</th><th></th></tr>
+              <tr><th>옵션 이름</th><th className="r">추가/할인 금액</th><th></th></tr>
             </thead>
             <tbody>
               {optionRows.length === 0 && (
@@ -212,9 +223,15 @@ export default function Menus({ user }) {
                       onChange={(e) => patchOption(o.id, { label: e.target.value })} />
                   </td>
                   <td className="r">
-                    <input className="input sm r" type="number" min="0" step="1000"
-                      value={o.price}
-                      onChange={(e) => patchOption(o.id, { price: e.target.value })} />
+                    <div className="price-input">
+                      <input className="input sm r" type="text" inputMode="numeric"
+                        placeholder="예: 3000 또는 -3000"
+                        value={o.price}
+                        onChange={(e) => patchOption(o.id, { price: e.target.value })}
+                        onBlur={() => patchOption(o.id, { price: String(parsePrice(o.price)) })} />
+                      <button type="button" className="btn sm sign-btn" onClick={() => flipSign(o)}
+                        aria-label="마이너스/플러스 전환" title="마이너스 금액으로 바꾸기">±</button>
+                    </div>
                     <div className="hint">{won(o.price)}</div>
                   </td>
                   <td className="r">
