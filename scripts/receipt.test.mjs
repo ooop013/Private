@@ -4,14 +4,14 @@ import assert from "node:assert/strict";
 
 const {
   RECEIPT_TITLE,
+  RECEIPT_DATE_NOTE,
+  RECEIPT_THANKS,
+  RECEIPT_FOOTER,
   receiptNumber,
   receiptSignedNumber,
   receiptDateInfo,
   receiptFileName,
   receiptCode,
-  barcodeDigits,
-  barcodeText,
-  barcodeBars,
   partInitials,
   placeholderColor,
   buildReceiptModel,
@@ -39,28 +39,11 @@ assert.equal(receiptSignedNumber(3000), "+3,000");
 assert.equal(receiptSignedNumber(-3000), "-3,000");
 assert.equal(receiptSignedNumber(0), "무료");
 
-// 3) 바코드 숫자와 막대
-{
-  const d = new Date(2026, 10, 28, 0, 10);
-  const digits = barcodeDigits(d, 69420);
-  assert.equal(digits, "2026112800109420"); // 69,420 → 뒤 4자리 9420
-  assert.equal(digits.length, 16);
-  assert.equal(barcodeText(digits), "2026 1128 0010 9420");
-
-  const bars = barcodeBars(digits, 190);
-  assert.ok(bars.length > 8, "막대가 여러 개 나와야 한다");
-  let prevEnd = -1;
-  for (const bar of bars) {
-    assert.ok(bar.w >= 1, "막대 폭은 1 이상");
-    assert.ok(bar.x > prevEnd - 0.0001, "막대가 겹치지 않아야 한다");
-    assert.ok(bar.x + bar.w <= 190, "영수증 폭을 넘지 않아야 한다");
-    prevEnd = bar.x + bar.w;
-  }
-  // 같은 숫자열 → 같은 바코드 (다시 그려도 모양이 바뀌지 않는다)
-  assert.deepEqual(barcodeBars(digits, 190), bars);
-  assert.notDeepEqual(barcodeBars(barcodeDigits(d, 1000), 190), bars);
-  assert.deepEqual(barcodeBars("", 0), []);
-}
+// 3) 영수증 문구: 영어 부제 없음 · ‘룸나인 예상 영수증’ · 하단은 room9만
+assert.equal(RECEIPT_DATE_NOTE, "룸나인 예상 영수증");
+assert.equal(RECEIPT_THANKS, "THANK YOU");
+assert.equal(RECEIPT_FOOTER, "room9");
+assert.ok(!String(RECEIPT_FOOTER).includes("알파시티"), "대구 수성구 알파시티는 빠진다");
 
 // 4) 파츠 플레이스홀더
 assert.equal(partInitials("크롬 스톤"), "크스");
@@ -99,6 +82,10 @@ assert.equal(placeholderColor("크롬 스톤"), placeholderColor("크롬 스톤"
   });
 
   assert.equal(model.title, RECEIPT_TITLE);
+  assert.equal(model.dateNote, "룸나인 예상 영수증");
+  assert.equal(model.subtitle, undefined, "영어 부제(NAIL SALON · RECEIPT)는 모델에서도 뺀다");
+  assert.equal(model.barcode, undefined, "바코드는 그리지 않는다");
+  assert.equal(model.footer, "room9");
   assert.deepEqual(model.sections.map((s) => s.key), ["base", "addons", "care", "parts"]);
 
   const baseSection = model.sections[0];
@@ -131,7 +118,6 @@ assert.equal(placeholderColor("크롬 스톤"), placeholderColor("크롬 스톤"
   assert.equal(model.isEmpty, false);
   assert.equal(model.fileName, "room9-receipt-20261128.png");
   assert.equal(model.code, "R9-20261128-0010");
-  assert.equal(model.barcode.digits, "2026112800101000"); // 71,000 → 뒤 4자리 1000
 }
 
 // 6) 할인만 있고 합계를 안 넘기면 자동 계산 + 0원 아래로는 안 내려간다

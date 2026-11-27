@@ -4,7 +4,7 @@
 //   실패하거나 캔버스가 오염되면 픽셀 플레이스홀더로 대신한다.
 // - 1배 좌표로 그린 뒤 scale(기본 2배)로 확대해 아이폰에서도 또렷하다.
 
-import { barcodeBars, receiptNumber } from "./receipt";
+import { receiptNumber } from "./receipt";
 import logoUrl from "../../assets/room9-receipt-logo.png";
 
 export const RECEIPT_WIDTH = 380; // 1배 기준 폭
@@ -21,7 +21,8 @@ const INK_FAINT = "#a2957f";
 const PAPER = "#faf6ee";
 const PAPER_WHITE = "#ffffff";
 const ACCENT = "#8c2f39";
-const AMBER_SOFT = "#fbe9c8";
+const OLIVE = "#4a634d"; // 로고와 같은 올리브 초록
+const RULE_GRAY = "#c9bfae"; // 합계 위 구분선
 
 const FONT_UI = '"Galmuri11", "NeoDunggeunmo", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
 const FONT_NUM = '"GalmuriMono11", "Galmuri11", "NeoDunggeunmo", monospace';
@@ -34,8 +35,8 @@ export function ensureReceiptFonts() {
   fontsPromise ??= (async () => {
     try {
       await Promise.all([
-        document.fonts.load(`400 12px "Galmuri11"`, "룸나인 견적 영수증"),
-        document.fonts.load(`700 12px "Galmuri11"`, "룸나인 견적 영수증"),
+        document.fonts.load(`400 12px "Galmuri11"`, "룸나인 예상 영수증"),
+        document.fonts.load(`700 12px "Galmuri11"`, "룸나인 예상 영수증"),
         document.fonts.load(`400 12px "GalmuriMono11"`, "0123456789원"),
       ]);
       await document.fonts.ready;
@@ -202,8 +203,8 @@ function drawThumb(ctx, row, images, cx, cy, r) {
 
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.25;
+  ctx.strokeStyle = OLIVE;
   ctx.stroke();
 }
 
@@ -226,10 +227,9 @@ function drawBody(ctx, model, images, logo) {
     drawSpaced(ctx, "ROOM9", RECEIPT_WIDTH / 2, logoTop + 48, 6, { size: 32, weight: 700, color: INK });
   }
 
-  let y = logoTop + LOGO_H + 15;
-  drawSpaced(ctx, model.subtitle, RECEIPT_WIDTH / 2, y, 2.6, { size: 7.5, color: INK_SOFT });
-  y += 17;
-  drawSpaced(ctx, model.dateNote, RECEIPT_WIDTH / 2, y, 1, { size: 9.5, weight: 700, color: ACCENT });
+  let y = logoTop + LOGO_H + 19;
+  // 로고 밑 한 줄: 예상 영수증 (영어 부제는 넣지 않는다)
+  drawSpaced(ctx, model.dateNote, RECEIPT_WIDTH / 2, y, 1.6, { size: 10.5, weight: 700, color: ACCENT });
 
   y += 12;
   drawDashedLine(ctx, y, PAD, RIGHT, INK_SOFT, [4, 3], 1);
@@ -251,7 +251,8 @@ function drawBody(ctx, model, images, logo) {
     drawText(ctx, section.title, PAD, y, { size: 9, weight: 700, color: ACCENT });
     const tw = measure(ctx, section.title, 9, 700, false);
     drawDashedLine(ctx, y - 3, PAD + tw + 8, RIGHT, INK_FAINT, [2, 3], 1);
-    y += 15;
+    // 파츠 줄은 동그라미 아이콘(지름 22)이 제목·점선을 침범하지 않게 아래로 더 띄운다.
+    y += section.key === "parts" ? 24 : 15;
 
     for (const row of section.rows) {
       const isPart = section.key === "parts";
@@ -308,42 +309,31 @@ function drawBody(ctx, model, images, logo) {
     y += 4;
   }
 
-  // 합계 상자
-  y += 6;
-  const boxTop = y;
-  const boxH = 54;
-  ctx.fillStyle = PAPER_WHITE;
-  ctx.fillRect(PAD - 6, boxTop, RIGHT - PAD + 12, boxH);
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = 2;
-  ctx.strokeRect(PAD - 6, boxTop, RIGHT - PAD + 12, boxH);
-  ctx.fillStyle = AMBER_SOFT;
-  ctx.fillRect(PAD - 6, boxTop, RIGHT - PAD + 12, 4);
+  // 합계: 네모 상자 없이 위에 회색 구분선만 둔다.
+  y += 10;
+  ctx.save();
+  ctx.beginPath();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = RULE_GRAY;
+  ctx.moveTo(PAD, y);
+  ctx.lineTo(RIGHT, y);
+  ctx.stroke();
+  ctx.restore();
 
-  drawText(ctx, "합계", PAD + 4, boxTop + 24, { size: 10.5, weight: 700, color: INK });
-  drawText(ctx, "TOTAL", PAD + 4, boxTop + 40, { size: 7.5, mono: true, color: INK_FAINT });
-  const totalSize = 23;
+  const totalSize = 24;
   const wonSize = 11;
   const wonW = measure(ctx, "원", wonSize, 700, true);
-  const amountRight = RIGHT - 12 - wonW - 4;
-  drawRight(ctx, model.totalText, amountRight, boxTop + 36, { size: totalSize, weight: 700, mono: true, color: INK });
-  drawText(ctx, "원", amountRight + 7, boxTop + 36, { size: wonSize, weight: 700, color: INK });
+  const baseline = y + 34;
+  drawText(ctx, "합계", PAD, y + 20, { size: 10.5, weight: 700, color: INK });
+  drawText(ctx, "TOTAL", PAD, y + 36, { size: 7.5, mono: true, color: INK_FAINT });
+  drawRight(ctx, model.totalText, RIGHT - wonW - 5, baseline, { size: totalSize, weight: 700, mono: true, color: INK });
+  drawRight(ctx, "원", RIGHT, baseline, { size: wonSize, weight: 700, color: INK });
 
-  // 픽셀 바코드 (합계 상자 아래에 겹치지 않게 띄운다)
-  const barcodeW = 190;
-  const barcodeX = (RECEIPT_WIDTH - barcodeW) / 2;
-  const barcodeBottom = boxTop + boxH + 44;
-  ctx.fillStyle = INK;
-  for (const bar of model.barcode.bars) {
-    ctx.fillRect(barcodeX + bar.x, barcodeBottom - 30, Math.max(1, bar.w), 30);
-  }
-  y = barcodeBottom + 9;
-  drawSpaced(ctx, model.barcode.text, RECEIPT_WIDTH / 2, y, 1.4, { size: 7.5, mono: true, color: INK_SOFT });
-
-  y += 22;
+  // 하단: THANK YOU → room9 → 안내 문구
+  y = baseline + 26;
   drawSpaced(ctx, model.thanks, RECEIPT_WIDTH / 2, y, 3, { size: 11, weight: 700, color: INK });
-  y += 14;
-  drawSpaced(ctx, model.footer, RECEIPT_WIDTH / 2, y, 0.6, { size: 7.5, color: INK_FAINT });
+  y += 16;
+  drawSpaced(ctx, model.footer, RECEIPT_WIDTH / 2, y, 1.2, { size: 9, weight: 700, color: OLIVE });
 
   // 안내 문구(2줄까지)
   y += 16;
@@ -370,15 +360,7 @@ function drawBody(ctx, model, images, logo) {
 
 // ── 공개 API ──────────────────────────────────────────
 export function renderReceiptCanvas(model, { images = new Map(), logo = null, scale = RECEIPT_SCALE } = {}) {
-  const data = {
-    ...model,
-    barcode: {
-      ...model.barcode,
-      bars: model.barcode?.bars?.length
-        ? model.barcode.bars
-        : barcodeBars(model.barcode?.digits ?? "", 190),
-    },
-  };
+  const data = { ...model };
 
   // 1) 높이를 재기 위해 한 번 그린다(글자 폭 측정 포함).
   const measureCanvas = document.createElement("canvas");

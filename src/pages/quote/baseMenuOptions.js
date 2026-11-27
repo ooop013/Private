@@ -6,6 +6,9 @@
 // 저장된 항목이 있으면 그 목록을 그대로 쓰기 때문에, 지운 옵션이 다시 살아나지 않는다.
 
 export const BASE_MENU_OPTIONS_KEY = "room9_base_menu_options_v1";
+// 계정(Supabase user metadata)에 같은 목록을 올려 두는 칸 이름.
+// 폰·웹 어느 브라우저에서 열어도 같은 세부 옵션이 뜨도록 쓴다.
+export const BASE_MENU_OPTIONS_META_KEY = "base_menu_options";
 
 const PRESET_OPTIONS = [
   {
@@ -69,13 +72,42 @@ export function presetOptionsFor(menuName) {
 }
 
 // 메뉴 이름 기준으로 저장된 옵션 → 없으면 프리셋 기본값
+// 저장할 때는 이름을 trim해 쓰므로 읽을 때도 같게 맞춘다.
 export function getBaseMenuOptions(menuName) {
-  const name = String(menuName ?? "");
+  const name = String(menuName ?? "").trim();
   const store = readStore();
   if (Array.isArray(store[name])) {
     return store[name].map(normalizeOption).filter((o) => o.label);
   }
   return presetOptionsFor(name);
+}
+
+// 읽기/쓰기 통로: 계정 동기화(baseMenuOptionsRemote.js)에서도 같은 저장소를 쓴다.
+export function readOptionsStore() {
+  return readStore();
+}
+
+export function replaceOptionsStore(store) {
+  const safe = store && typeof store === "object" && !Array.isArray(store) ? store : {};
+  const cleaned = {};
+  for (const [name, rows] of Object.entries(safe)) {
+    if (Array.isArray(rows)) cleaned[String(name).trim()] = rows.map(normalizeOption).filter((o) => o.label);
+  }
+  return writeStore(cleaned);
+}
+
+// 두 저장소를 합친다. 같은 메뉴 이름이면 remote(계정) 쪽을 따른다.
+export function mergeOptionStores(local, remote) {
+  const a = local && typeof local === "object" && !Array.isArray(local) ? local : {};
+  const b = remote && typeof remote === "object" && !Array.isArray(remote) ? remote : {};
+  const merged = {};
+  for (const [name, rows] of Object.entries(a)) {
+    if (Array.isArray(rows)) merged[String(name).trim()] = rows;
+  }
+  for (const [name, rows] of Object.entries(b)) {
+    if (Array.isArray(rows)) merged[String(name).trim()] = rows;
+  }
+  return merged;
 }
 
 // 빈 목록도 그대로 저장한다(옵션을 모두 지운 상태를 기억하기 위해).

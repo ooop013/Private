@@ -3,10 +3,9 @@
 // (receiptCanvas.js가 이 모델을 받아 2배 해상도로 그린다.)
 
 export const RECEIPT_TITLE = "ROOM9";
-export const RECEIPT_SUBTITLE = "NAIL SALON · RECEIPT";
-export const RECEIPT_DATE_NOTE = "룸나인 견적 영수증";
+export const RECEIPT_DATE_NOTE = "룸나인 예상 영수증";
 export const RECEIPT_THANKS = "THANK YOU";
-export const RECEIPT_FOOTER = "room9 · 대구 수성구 알파시티";
+export const RECEIPT_FOOTER = "room9";
 export const RECEIPT_DISCLAIMER = "* 실제 손톱 상태·디자인 디테일에 따라 조정될 수 있어요.";
 
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
@@ -54,18 +53,6 @@ export function receiptCode(date = new Date()) {
   return `R9-${info.compact}-${info.hhmm}`;
 }
 
-// 바코드에 찍히는 16자리 숫자 (날짜 + 시각 + 금액 뒤 4자리)
-export function barcodeDigits(date = new Date(), total = 0) {
-  const info = receiptDateInfo(date);
-  const tail = String(Math.abs(Math.round(Number(total) || 0)) % 10000).padStart(4, "0");
-  return `${info.compact}${info.hhmm}${tail}`;
-}
-
-// 16자리를 4개씩 띄워 사람이 읽는 형태로
-export function barcodeText(digits) {
-  return String(digits ?? "").replace(/\s+/g, "").replace(/(.{4})(?=.)/g, "$1 ");
-}
-
 function hashString(str) {
   let h = 2166136261;
   for (let i = 0; i < str.length; i++) {
@@ -73,33 +60,6 @@ function hashString(str) {
     h = Math.imul(h, 16777619);
   }
   return h >>> 0;
-}
-
-// 같은 숫자열이면 항상 같은 굵기·간격의 막대가 나오도록 고정 시드 난수를 쓴다.
-function mulberry32(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-// 픽셀 바코드 막대 목록: [{ x, w }] (1배 기준 폭 단위)
-export function barcodeBars(digits, width = 190) {
-  const total = Math.max(0, Math.round(Number(width) || 0));
-  if (!total) return [];
-  const rand = mulberry32(hashString(`${digits}|${total}`));
-  const bars = [];
-  let x = 0;
-  while (x < total) {
-    const w = 1 + Math.floor(rand() * 3);
-    bars.push({ x, w: Math.min(w, total - x) });
-    x += w + 1 + Math.floor(rand() * 2);
-  }
-  return bars;
 }
 
 // 파츠 사진이 없을 때 넣을 두 글자(예: ‘크롬 스톤’ → ‘크스’, ‘하트’ → ‘하트’)
@@ -213,7 +173,6 @@ export function buildReceiptModel({
 
   return {
     title: RECEIPT_TITLE,
-    subtitle: RECEIPT_SUBTITLE,
     dateNote: RECEIPT_DATE_NOTE,
     date: info,
     code: receiptCode(date),
@@ -228,7 +187,6 @@ export function buildReceiptModel({
     discountTotal,
     total: finalTotal,
     totalText: receiptNumber(finalTotal),
-    barcode: { digits: barcodeDigits(date, finalTotal), text: barcodeText(barcodeDigits(date, finalTotal)) },
     footer: RECEIPT_FOOTER,
     thanks: RECEIPT_THANKS,
     disclaimer: RECEIPT_DISCLAIMER,

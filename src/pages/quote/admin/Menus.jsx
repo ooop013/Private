@@ -9,6 +9,7 @@ import {
   newBaseMenuOption,
   parsePrice,
 } from "../baseMenuOptions";
+import { pushBaseMenuOptions, syncBaseMenuOptions } from "../baseMenuOptionsRemote";
 import { splitAddons, setAddonGroup, setAddonGroupByName, clearAddonGroup } from "../addonGroups";
 import { applyOrder, moveToIndex } from "../quoteOrder";
 import { resolveTargetIndex, useLongPressSort } from "../useLongPressSort";
@@ -131,7 +132,7 @@ function MenuTable({ title, hint, table, list, userId, onChange, options, orderC
       <div className="hint" style={{ marginBottom: 8 }}>
         항목이나 <b>⠿</b>을 꾹 눌러(0.25초) 위아래로 끌면 순서가 바뀝니다.
       </div>
-      <table className="table sortable-table">
+      <table className="table stack sortable-table">
         <thead>
           <tr>
             <th style={{ width: 40 }} aria-label="순서 이동" />
@@ -155,10 +156,10 @@ function MenuTable({ title, hint, table, list, userId, onChange, options, orderC
               <td className="drag-cell">
                 <span className="drag-handle" aria-hidden="true">⠿</span>
               </td>
-              <td>
+              <td className="cell-name">
                 <span className="chip" onClick={() => rename(r)}>{r.name}</span>
               </td>
-              <td className="r">
+              <td className="r cell-amount">
                 <input
                   key={r.price}
                   className="input sm r"
@@ -169,7 +170,7 @@ function MenuTable({ title, hint, table, list, userId, onChange, options, orderC
                 />
               </td>
               {qtyToggle && (
-                <td className="r">
+                <td className="r cell-qty">
                   <button
                     className={`btn sm ${isAddonQtyEnabled(r.id, r.name, qtyPrefs) ? "primary" : ""}`}
                     onClick={() => toggleQty(r)}
@@ -179,13 +180,13 @@ function MenuTable({ title, hint, table, list, userId, onChange, options, orderC
                 </td>
               )}
               {options && (
-                <td className="r">
+                <td className="r cell-options">
                   <button className="btn sm" onClick={() => options.onEdit(r)}>
                     옵션 ({options.countFor(r)})
                   </button>
                 </td>
               )}
-              <td className="r">
+              <td className="r cell-actions">
                 {group && (
                   <button className="btn sm" onClick={() => moveGroup(r)}
                     title={group === "care" ? "이 항목을 위 ‘추가메뉴’ 표로 옮깁니다." : "이 항목을 아래 ‘추가 옵션 (보강·케어)’ 표로 옮깁니다."}>
@@ -232,6 +233,17 @@ export default function Menus({ user }) {
     load();
   }, [load]);
 
+  // 계정에 올려 둔 세부 옵션을 이 브라우저로도 가져온다(옵션 개수 표시가 바로 맞도록).
+  useEffect(() => {
+    let alive = true;
+    syncBaseMenuOptions()
+      .then((r) => {
+        if (alive && r.changed) setOptionTick((n) => n + 1);
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
+
   function openOptions(menu) {
     setOptionMenu(menu);
     setOptionRows(getBaseMenuOptions(menu.name));
@@ -258,6 +270,8 @@ export default function Menus({ user }) {
       alert("저장에 실패했습니다. 브라우저 저장 공간을 확인해 주세요.");
       return;
     }
+    // 폰·웹 어느 기기에서 열어도 같은 옵션이 뜨도록 계정에도 올린다(실패해도 이 브라우저에는 저장됨).
+    pushBaseMenuOptions().catch(() => {});
     setOptionTick((n) => n + 1);
     setOptionMenu(null);
     setOptionRows([]);
@@ -306,7 +320,7 @@ export default function Menus({ user }) {
             금액은 <b>3000</b>처럼 넣으면 더해지고, <b>-3000</b>처럼 마이너스로 넣으면 그만큼 깎여요.
             폰에서는 입력칸 옆 <b>±</b> 버튼으로 부호를 바꿀 수 있어요.
           </div>
-          <table className="table">
+          <table className="table stack">
             <thead>
               <tr><th>옵션 이름</th><th className="r">추가/할인 금액</th><th></th></tr>
             </thead>
@@ -316,12 +330,12 @@ export default function Menus({ user }) {
               )}
               {optionRows.map((o) => (
                 <tr key={o.id}>
-                  <td>
+                  <td className="cell-name">
                     <input className="input sm" style={{ width: "100%" }} value={o.label}
                       placeholder="예: 연하게"
                       onChange={(e) => patchOption(o.id, { label: e.target.value })} />
                   </td>
-                  <td className="r">
+                  <td className="r cell-amount">
                     <div className="price-input">
                       <input className="input sm r" type="text" inputMode="numeric"
                         placeholder="예: 3000 또는 -3000"
@@ -333,7 +347,7 @@ export default function Menus({ user }) {
                     </div>
                     <div className="hint">{won(o.price)}</div>
                   </td>
-                  <td className="r">
+                  <td className="r cell-actions">
                     <button className="btn sm danger"
                       onClick={() => setOptionRows((rows) => rows.filter((x) => x.id !== o.id))}>
                       삭제

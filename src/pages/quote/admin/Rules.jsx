@@ -70,7 +70,7 @@ export default function Rules({ user }) {
       <div className="page-head">
         <h1 className="page-title">가격규칙 관리</h1>
         <div className="spacer" />
-        <div style={{ display: "flex", gap: 8 }}>
+        <div className="filters">
           <input className="input" placeholder="새 규칙 이름 (예: 대형파츠)"
             value={newRuleName}
             onChange={(e) => setNewRuleName(e.target.value)}
@@ -95,7 +95,7 @@ export default function Rules({ user }) {
                 <button className="btn sm danger" onClick={() => removeRule(r)}>삭제</button>
               </div>
             </div>
-            <table className="table">
+            <table className="table stack">
               <thead>
                 <tr><th>수량</th><th className="r">금액</th><th></th></tr>
               </thead>
@@ -105,8 +105,8 @@ export default function Rules({ user }) {
                 )}
                 {ruleTiers.map((t) => (
                   <tr key={t.id}>
-                    <td>{t.qty}개</td>
-                    <td className="r">
+                    <td className="cell-name">{t.qty}개</td>
+                    <td className="r cell-amount">
                       <input
                         key={t.price}
                         className="input sm r"
@@ -116,11 +116,11 @@ export default function Rules({ user }) {
                         onKeyDown={(e) => onEnter(e, () => e.currentTarget.blur())}
                       />
                     </td>
-                    <td className="r"><button className="btn sm danger" onClick={() => removeTier(t)}>삭제</button></td>
+                    <td className="r cell-actions"><button className="btn sm danger" onClick={() => removeTier(t)}>삭제</button></td>
                   </tr>
                 ))}
                 <tr>
-                  <td>
+                  <td className="cell-name">
                     <input className="input sm" type="number" placeholder="수량"
                       value={nt.qty}
                       onChange={(e) => setNewTier((s) => ({ ...s, [r.id]: { ...nt, qty: e.target.value } }))} />
@@ -130,7 +130,7 @@ export default function Rules({ user }) {
                       value={nt.price}
                       onChange={(e) => setNewTier((s) => ({ ...s, [r.id]: { ...nt, price: e.target.value } }))} />
                   </td>
-                  <td className="r"><button className="btn sm" onClick={() => addTier(r.id)}>추가</button></td>
+                  <td className="r cell-actions"><button className="btn sm" onClick={() => addTier(r.id)}>추가</button></td>
                 </tr>
               </tbody>
             </table>

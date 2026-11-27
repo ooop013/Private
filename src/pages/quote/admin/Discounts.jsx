@@ -84,7 +84,7 @@ export default function Discounts({ user }) {
           견적 작성 화면에는 ‘없음(0%)’이 항상 기본으로 표시되고, 아래 등록한 옵션이 그 뒤에 추가됩니다.
           항목이나 <b>⠿</b>을 꾹 눌러(0.25초) 위아래로 끌면 순서가 바뀝니다.
         </div>
-        <table className="table sortable-table">
+        <table className="table stack sortable-table">
           <thead><tr><th style={{ width: 40 }} aria-label="순서 이동" /><th>이름</th><th className="r">할인율(%)</th><th></th></tr></thead>
           <tbody {...sort.containerProps}>
             {orderedRows.length === 0 && (
@@ -99,8 +99,8 @@ export default function Discounts({ user }) {
                 <td className="drag-cell">
                   <span className="drag-handle" aria-hidden="true">⠿</span>
                 </td>
-                <td><span className="chip" onClick={() => rename(r)}>{r.label}</span></td>
-                <td className="r">
+                <td className="cell-name"><span className="chip" onClick={() => rename(r)}>{r.label}</span></td>
+                <td className="r cell-amount">
                   <input
                     key={r.percent}
                     className="input sm r"
@@ -110,7 +110,7 @@ export default function Discounts({ user }) {
                     onKeyDown={(e) => onEnter(e, () => e.currentTarget.blur())}
                   />
                 </td>
-                <td className="r"><button className="btn sm danger" onClick={() => remove(r)}>삭제</button></td>
+                <td className="r cell-actions"><button className="btn sm danger" onClick={() => remove(r)}>삭제</button></td>
               </tr>
             ))}
           </tbody>

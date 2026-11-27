@@ -574,7 +574,7 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 26px;
   box-shadow: 1.5px 1.5px 0 var(--ink);
 }
 .modal-close:hover { background: var(--accent); color: var(--paper); }
-.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.modal-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
 
 /* ── 견적 영수증 이미지 미리보기 ─────── */
 .receipt-preview {
@@ -1094,7 +1094,8 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 26px;
     background: var(--paper);
     border-top: 2px dashed #c3b79f;
   }
-  .modal-actions .btn { flex: 1; }
+  /* 버튼이 한 줄에 다 안 들어가면 두 줄로 접는다(넘쳐서 화면 왼쪽 밖으로 잘리는 것을 막는다) */
+  .modal-actions .btn { flex: 1 1 calc(50% - 4px); min-width: 0; }
   .split-payment-row { grid-template-columns: 84px 1fr; padding-bottom: 10px; border-bottom: 1px dashed #c3b79f; }
   .split-payment-row .split-cash-hint { text-align: left; }
   .split-payment-row .btn.danger { grid-column: 2; justify-self: end; }
@@ -1113,6 +1114,43 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 26px;
   .notice-wrap { padding: 12px 12px 0; }
   .notice-bar .btn { margin-left: 0; }
   .invite-form .field { min-width: 100%; }
+  /* 폰 입력칸은 16px 이상이어야 사파리가 화면을 확대하지 않는다 */
+  .input.sm { font-size: 16px; }
+
+  /* 관리 표: 폰에서는 줄을 카드처럼 펴서 ‘옵션·삭제’ 버튼이 화면 밖으로 밀리지 않게 한다. */
+  .table.stack { min-width: 0; display: block; }
+  .table.stack thead { display: none; }
+  .table.stack tbody { display: block; }
+  .table.stack tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    padding: 9px 0;
+    border-bottom: 1px dashed #c9bfa9;
+  }
+  .table.stack tr:last-child { border-bottom: none; }
+  .table.stack td {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0;
+    border: none;
+  }
+  .table.stack td.empty { flex: 1 1 100%; justify-content: center; padding: 18px 0; }
+  .table.stack .drag-cell { flex: 0 0 auto; }
+  .table.stack td.cell-name { flex: 1 1 auto; min-width: 0; }
+  .table.stack td.cell-name .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .table.stack td.cell-amount,
+  .table.stack td.cell-qty,
+  .table.stack td.cell-options { flex: 0 0 auto; }
+  .table.stack td.cell-amount .input.sm { width: 96px; }
+  .table.stack td.cell-actions { flex: 0 0 auto; margin-left: auto; }
+  /* 세부옵션 모달: 옵션 이름을 첫 줄에 꽉 채우고, 금액 입력칸을 둘째 줄에서 넓게 */
+  .modal .table.stack td.cell-name { flex: 1 1 100%; }
+  .modal .table.stack td.cell-amount { flex: 1 1 auto; min-width: 0; }
+  .modal .table.stack td.cell-amount .price-input { flex: 1 1 auto; }
+  .modal .table.stack td.cell-amount .price-input .input.sm { flex: 1 1 auto; width: auto; min-width: 0; max-width: 160px; }
 }
 
 /* ============================================================

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "../../lib/supabase";
 import { today, onEnter, won } from "../../lib/utils";
 import { getBaseMenuOptions, parsePrice } from "./baseMenuOptions";
+import { syncBaseMenuOptions } from "./baseMenuOptionsRemote";
 import { isCareAddon } from "./addonGroups";
 import { applyOrder } from "./quoteOrder";
 import { getPartCategory, groupParts } from "./partCategories";
@@ -169,6 +170,8 @@ export default function Builder({ user }) {
   const [busy, setBusy] = useState(false);
   const [receipt, setReceipt] = useState(null); // { dataUrl, fileName }
   const [receiptBusy, setReceiptBusy] = useState(false);
+  // 계정에 올려 둔 세부 옵션을 불러오면 화면을 다시 그리기 위한 카운터
+  const [optionsTick, setOptionsTick] = useState(0);
 
   const load = useCallback(async () => {
     const [b, a, t, p, d] = await Promise.all([
@@ -190,6 +193,18 @@ export default function Builder({ user }) {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);
+
+  // 세부 옵션은 브라우저 저장소 + 계정(user metadata)을 함께 쓴다.
+  // 폰에서 만든 옵션이 웹에서도, 웹에서 만든 옵션이 폰에서도 뜨도록 진입 시 맞춘다.
+  useEffect(() => {
+    let alive = true;
+    syncBaseMenuOptions()
+      .then((r) => {
+        if (alive && r.changed) setOptionsTick((n) => n + 1);
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
 
   // 같은 수량 티어가 있으면 그 금액을, 없으면 등록된 티어를 조합해 가장 싼 금액을 낸다.
   // (예: 1개=1,000원 규칙에서 3개 → 3,000원 / 크롬 3개 → 2개 12,000 + 1개 7,000 = 19,000원)
@@ -324,8 +339,11 @@ export default function Builder({ user }) {
 
   // 선택한 기본메뉴의 세부 옵션 (그라데이션 농도, 자석젤 손톱 가리기 등)
   const baseOptions = useMemo(
-    () => (baseMenu ? getBaseMenuOptions(baseMenu.name) : []),
-    [baseMenu]
+    () => {
+      void optionsTick; // 계정에서 옵션을 받아오면 다시 계산한다
+      return baseMenu ? getBaseMenuOptions(baseMenu.name) : [];
+    },
+    [baseMenu, optionsTick]
   );
   const chosenOptions = baseOptions.filter((o) => selectedOptions.includes(o.id));
 
@@ -615,6 +633,17 @@ export default function Builder({ user }) {
                   {o.label}{optionAmountTag(o.price) ? ` ${optionAmountTag(o.price)}` : ""}
                 </span>
               ))}
+            </div>
+          </div>
+        )}
+
+        {baseMenu && baseOptions.length === 0 && (
+          <div className="base-options">
+            <div className="subhead">세부 옵션 · {baseMenu.name}</div>
+            <div className="hint">
+              이 메뉴에는 아직 세부 옵션이 없어요. <b>가격표 관리 → 기본/추가메뉴</b>에서
+              이 메뉴의 <b>옵션 (0)</b> 버튼을 눌러 ‘연하게 / 보통 / 진하게’처럼 추가하면
+              여기에 칩으로 펼쳐지고, 옵션마다 추가금도 넣을 수 있어요.
             </div>
           </div>
         )}
