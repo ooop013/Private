@@ -191,13 +191,15 @@ export default function Builder({ user }) {
   }
 
   // 관리 화면에서 ▲▼로 바꾼 순서를 견적 화면에도 그대로 쓴다.
+  // 분류는 관리 화면의 두 표에서 정한 소속(저장된 값)을 먼저 따르고,
+  // 소속이 없는 예전 항목만 이름 키워드로 나뉜다.
   const orderedBaseMenus = useMemo(() => applyOrder(baseMenus, "base"), [baseMenus]);
   const orderedAddons = useMemo(
-    () => applyOrder(addonMenus.filter((m) => !isCareAddon(m.name)), "addon"),
+    () => applyOrder(addonMenus.filter((m) => !isCareAddon(m)), "addon"),
     [addonMenus]
   );
   const orderedCare = useMemo(
-    () => applyOrder(addonMenus.filter((m) => isCareAddon(m.name)), "care"),
+    () => applyOrder(addonMenus.filter((m) => isCareAddon(m)), "care"),
     [addonMenus]
   );
   const orderedParts = useMemo(() => applyOrder(parts, "parts"), [parts]);

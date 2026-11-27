@@ -9,7 +9,7 @@ import {
   newBaseMenuOption,
   parsePrice,
 } from "../baseMenuOptions";
-import { splitAddons } from "../addonGroups";
+import { splitAddons, setAddonGroup, clearAddonGroup } from "../addonGroups";
 import { applyOrder, moveInOrder } from "../quoteOrder";
 import {
   readAddonQtyPrefs,
@@ -17,21 +17,46 @@ import {
   isAddonQtyEnabled,
 } from "../addonQtyPrefs";
 
-function MenuTable({ title, hint, table, list, userId, onChange, options, orderCategory, onMoved, qtyToggle }) {
+// group: addon_menus 표를 ‘추가메뉴’("addon")와 ‘추가 옵션’("care") 중 어느 쪽으로 보여주는지.
+// 지정하면 이 표에서 새로 추가한 항목의 소속을 저장해서, 이름과 상관없이 이 표에 남게 한다.
+function MenuTable({ title, hint, table, list, userId, onChange, options, orderCategory, onMoved, qtyToggle, group }) {
   const [newName, setNewName] = useState("");
   // 추가메뉴·추가 옵션의 수량 스테퍼 ON/OFF 설정
   const [qtyPrefs, setQtyPrefs] = useState(readAddonQtyPrefs);
+  const [saving, setSaving] = useState(false);
 
   function toggleQty(r) {
     setAddonQtyEnabled(r.id, !isAddonQtyEnabled(r.id, r.name, qtyPrefs));
     setQtyPrefs(readAddonQtyPrefs());
   }
 
+  // 새 항목을 만들면서, 만들어진 id를 받아 어느 표 소속인지 저장한다.
   async function add() {
     const name = newName.trim();
-    if (!name) return;
-    const { error } = await supabase.from(table).insert({ user_id: userId, name, price: 0 });
-    if (error) return alert("추가 실패: " + error.message);
+    if (!name || saving) return;
+    setSaving(true);
+    const { data, error } = await supabase.from(table)
+      .insert({ user_id: userId, name, price: 0 })
+      .select()
+      .single();
+    if (error) {
+      setSaving(false);
+      return alert("추가 실패: " + error.message);
+    }
+    const created = Array.isArray(data) ? data[0] : data;
+    if (group) {
+      let id = created?.id;
+      if (id == null) {
+        // insert 응답에 id가 없으면 방금 만든 행을 이름으로 다시 찾는다.
+        const { data: rows } = await supabase.from(table).select("*").eq("name", name)
+          .order("created_at", { ascending: false }).limit(1);
+        id = rows?.[0]?.id;
+      }
+      if (id == null || !setAddonGroup(id, group)) {
+        alert(`'${name}'은(는) 추가됐지만 분류 저장에 실패했어요. 브라우저 저장 공간을 확인한 뒤 표에서 ‘이동’ 버튼으로 옮겨 주세요.`);
+      }
+    }
+    setSaving(false);
     setNewName("");
     onChange();
   }
@@ -52,6 +77,16 @@ function MenuTable({ title, hint, table, list, userId, onChange, options, orderC
   async function remove(r) {
     if (!confirm(`'${r.name}'을(를) 삭제할까요?`)) return;
     await supabase.from(table).delete().eq("id", r.id);
+    if (group) clearAddonGroup(r.id);
+    onChange();
+  }
+  // 반대쪽 표로 옮긴다(이름이 키워드와 맞지 않아도 표를 따라간다).
+  function moveGroup(r) {
+    const target = group === "care" ? "addon" : "care";
+    if (!setAddonGroup(r.id, target)) {
+      alert("분류 저장에 실패했습니다. 브라우저 저장 공간을 확인해 주세요.");
+      return;
+    }
     onChange();
   }
   function move(r, delta) {
@@ -119,7 +154,15 @@ function MenuTable({ title, hint, table, list, userId, onChange, options, orderC
                   </button>
                 </td>
               )}
-              <td className="r"><button className="btn sm danger" onClick={() => remove(r)}>삭제</button></td>
+              <td className="r">
+                {group && (
+                  <button className="btn sm" onClick={() => moveGroup(r)}
+                    title={group === "care" ? "이 항목을 위 ‘추가메뉴’ 표로 옮깁니다." : "이 항목을 아래 ‘추가 옵션 (보강·케어)’ 표로 옮깁니다."}>
+                    {group === "care" ? "→ 추가메뉴" : "→ 추가 옵션"}
+                  </button>
+                )}
+                <button className="btn sm danger" onClick={() => remove(r)}>삭제</button>
+              </td>
             </tr>
           ))}
         </tbody>
@@ -129,7 +172,7 @@ function MenuTable({ title, hint, table, list, userId, onChange, options, orderC
           value={newName}
           onChange={(e) => setNewName(e.target.value)}
           onKeyDown={(e) => onEnter(e, add)} />
-        <button className="btn primary" onClick={add}>추가</button>
+        <button className="btn primary" onClick={add} disabled={saving}>추가</button>
       </div>
     </div>
   );
@@ -213,14 +256,16 @@ export default function Menus({ user }) {
         }} />
 
       <MenuTable title="추가메뉴 (다중 선택)" table="addon_menus"
-        hint="제거·연장 1손·기장추가·야간시술처럼 시술에 바로 붙는 항목입니다. 각 행의 수량 ON/OFF로 견적 화면의 − 1 + 스테퍼를 켜고 끌 수 있어요(기본: 1손·1개·개당이 이름에 든 항목만 ON)."
+        hint="제거·연장 1손·기장추가·야간시술처럼 시술에 바로 붙는 항목입니다. 여기서 새로 추가한 항목은 이름과 상관없이 이 목록에 남아요(이름에 ‘케어’가 들어가도 이 표에서 추가하면 추가메뉴). 각 행의 수량 ON/OFF로 견적 화면의 − 1 + 스테퍼를 켜고 끌 수 있습니다(기본: 1손·1개·개당이 이름에 든 항목만 ON)."
         list={orderedAddon} userId={user.id} onChange={load}
-        orderCategory="addon" onMoved={() => setOrderTick((n) => n + 1)} qtyToggle />
+        orderCategory="addon" onMoved={() => setOrderTick((n) => n + 1)} qtyToggle
+        group="addon" />
 
       <MenuTable title="추가 옵션 (보강·케어)" table="addon_menus"
-        hint="하드젤·리페어·추가 오버레이·랩핑·길이보수·페디 딥케어처럼 보강·케어 항목입니다. 같은 addon_menus 테이블을 쓰고, 이름에 하드젤·리페어·오버레이·랩핑·보수·딥케어·각질·케어가 들어가면 이 목록에 모입니다. 수량 ON/OFF는 추가메뉴와 같은 설정을 함께 씁니다."
+        hint="하드젤·리페어·추가 오버레이·랩핑·길이보수·페디 딥케어처럼 보강·케어 항목입니다. 같은 addon_menus 테이블을 쓰며, 여기서 새로 추가한 항목은 이름과 상관없이 이 목록에 남습니다. 예전에 등록된 항목은 이름에 하드젤·리페어·오버레이·랩핑·보수·딥케어·각질·케어가 들어가면 이 목록에 모이고, 다른 이름이면 각 행의 ‘이동’ 버튼으로 옮길 수 있어요. 수량 ON/OFF는 추가메뉴와 같은 설정을 함께 씁니다."
         list={orderedCare} userId={user.id} onChange={load}
-        orderCategory="care" onMoved={() => setOrderTick((n) => n + 1)} qtyToggle />
+        orderCategory="care" onMoved={() => setOrderTick((n) => n + 1)} qtyToggle
+        group="care" />
 
       {optionMenu && (
         <Modal title={`세부 옵션 · ${optionMenu.name}`} wide onClose={() => setOptionMenu(null)}>
