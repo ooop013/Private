@@ -44,6 +44,11 @@ export default function App() {
     return result;
   }, []);
 
+  // 세션 객체는 user metadata만 바뀌어도 새로 만들어진다(예: 세부 옵션 저장).
+  // 그때마다 '확인 중…'으로 화면을 갈아 끼우면 작성 중인 견적이 날아가므로,
+  // 로그인 자체가 바뀌었을 때(사용자·토큰)만 초대 명단을 다시 확인한다.
+  const sessionKey = session ? `${session.user?.id ?? ""}:${session.access_token ?? ""}` : "";
+
   useEffect(() => {
     if (!session || !supabaseReady) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -51,7 +56,8 @@ export default function App() {
       return;
     }
     verify();
-  }, [session, verify]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionKey, supabaseReady, verify]);
 
   if (!supabaseReady) {
     return <SetupNotice missing={["VITE_SUPABASE_URL", "VITE_SUPABASE_PUBLISHABLE_KEY"]} />;
