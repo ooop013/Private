@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "../../../lib/supabase";
 import { onEnter, won } from "../../../lib/utils";
 import { Modal } from "../../../components/Ui";
@@ -9,8 +9,9 @@ import {
   newBaseMenuOption,
   parsePrice,
 } from "../baseMenuOptions";
-import { splitAddons, setAddonGroup, clearAddonGroup } from "../addonGroups";
-import { applyOrder, moveInOrder } from "../quoteOrder";
+import { splitAddons, setAddonGroup, setAddonGroupByName, clearAddonGroup } from "../addonGroups";
+import { applyOrder, moveToIndex } from "../quoteOrder";
+import { resolveTargetIndex, useLongPressSort } from "../useLongPressSort";
 import {
   readAddonQtyPrefs,
   setAddonQtyEnabled,
@@ -24,41 +25,73 @@ function MenuTable({ title, hint, table, list, userId, onChange, options, orderC
   // 추가메뉴·추가 옵션의 수량 스테퍼 ON/OFF 설정
   const [qtyPrefs, setQtyPrefs] = useState(readAddonQtyPrefs);
   const [saving, setSaving] = useState(false);
+  // 드래그 도중에도 항상 최신 목록을 보도록 ref에 담아 둔다.
+  const listRef = useRef(list);
+  useEffect(() => {
+    listRef.current = list;
+  }, [list]);
 
   function toggleQty(r) {
     setAddonQtyEnabled(r.id, !isAddonQtyEnabled(r.id, r.name, qtyPrefs));
     setQtyPrefs(readAddonQtyPrefs());
   }
 
-  // 새 항목을 만들면서, 만들어진 id를 받아 어느 표 소속인지 저장한다.
+  // 꾹 눌러 끌어 순서 이동 (표 행 기준 세로)
+  const sort = useLongPressSort({
+    axis: "y",
+    onMove: (fromId, hoverId, after) => {
+      if (!orderCategory) return;
+      const current = listRef.current ?? [];
+      const ids = current.map((r) => String(r.id));
+      const from = ids.indexOf(String(fromId));
+      const hover = ids.indexOf(String(hoverId));
+      if (from < 0 || hover < 0) return;
+      const target = resolveTargetIndex(from, hover, after);
+      if (target === from) return;
+      moveToIndex(current, orderCategory, fromId, target);
+      onMoved?.();
+    },
+  });
+
+  // 방금 추가한 행의 id를 찾는다(insert 응답이 비어도 이름으로 한 번 더 찾는다).
+  async function findRowId(name) {
+    const { data, error } = await supabase.from(table)
+      .select("id, name, created_at")
+      .eq("user_id", userId)
+      .eq("name", name)
+      .order("created_at", { ascending: false })
+      .limit(1);
+    if (error) return null;
+    const row = Array.isArray(data) ? data[0] : data;
+    return row?.id ?? null;
+  }
+
+  // 새 항목을 만들면서, 만들어진 항목이 어느 표 소속인지 저장한다.
   async function add() {
     const name = newName.trim();
     if (!name || saving) return;
     setSaving(true);
-    const { data, error } = await supabase.from(table)
-      .insert({ user_id: userId, name, price: 0 })
-      .select()
-      .single();
+    const { error } = await supabase.from(table)
+      .insert({ user_id: userId, name, price: 0 });
     if (error) {
       setSaving(false);
       return alert("추가 실패: " + error.message);
     }
-    const created = Array.isArray(data) ? data[0] : data;
     if (group) {
-      let id = created?.id;
-      if (id == null) {
-        // insert 응답에 id가 없으면 방금 만든 행을 이름으로 다시 찾는다.
-        const { data: rows } = await supabase.from(table).select("*").eq("name", name)
-          .order("created_at", { ascending: false }).limit(1);
-        id = rows?.[0]?.id;
+      const id = await findRowId(name);
+      let saved = id != null && setAddonGroup(id, group, name);
+      if (!saved) {
+        // id를 못 받아도 이름으로 기억해 두면 이 표에 그대로 남는다.
+        saved = setAddonGroupByName(name, group);
       }
-      if (id == null || !setAddonGroup(id, group)) {
+      if (!saved) {
         alert(`'${name}'은(는) 추가됐지만 분류 저장에 실패했어요. 브라우저 저장 공간을 확인한 뒤 표에서 ‘이동’ 버튼으로 옮겨 주세요.`);
       }
     }
     setSaving(false);
     setNewName("");
     onChange();
+    onMoved?.();
   }
   async function rename(r) {
     const name = prompt("이름 수정", r.name)?.trim();
@@ -77,21 +110,17 @@ function MenuTable({ title, hint, table, list, userId, onChange, options, orderC
   async function remove(r) {
     if (!confirm(`'${r.name}'을(를) 삭제할까요?`)) return;
     await supabase.from(table).delete().eq("id", r.id);
-    if (group) clearAddonGroup(r.id);
+    if (group) clearAddonGroup(r.id, r.name);
     onChange();
   }
   // 반대쪽 표로 옮긴다(이름이 키워드와 맞지 않아도 표를 따라간다).
   function moveGroup(r) {
     const target = group === "care" ? "addon" : "care";
-    if (!setAddonGroup(r.id, target)) {
+    if (!setAddonGroup(r.id, target, r.name)) {
       alert("분류 저장에 실패했습니다. 브라우저 저장 공간을 확인해 주세요.");
       return;
     }
     onChange();
-  }
-  function move(r, delta) {
-    if (!orderCategory) return;
-    moveInOrder(list, orderCategory, r.id, delta);
     onMoved?.();
   }
 
@@ -99,10 +128,13 @@ function MenuTable({ title, hint, table, list, userId, onChange, options, orderC
     <div className="panel">
       <h3>{title}</h3>
       {hint && <div className="hint" style={{ marginBottom: 12 }}>{hint}</div>}
-      <table className="table">
+      <div className="hint" style={{ marginBottom: 8 }}>
+        항목이나 <b>⠿</b>을 꾹 눌러(0.25초) 위아래로 끌면 순서가 바뀝니다.
+      </div>
+      <table className="table sortable-table">
         <thead>
           <tr>
-            <th style={{ width: 58 }}>순서</th>
+            <th style={{ width: 40 }} aria-label="순서 이동" />
             <th>이름</th>
             <th className="r">금액</th>
             {qtyToggle && <th className="r">수량</th>}
@@ -110,19 +142,18 @@ function MenuTable({ title, hint, table, list, userId, onChange, options, orderC
             <th></th>
           </tr>
         </thead>
-        <tbody>
+        <tbody {...sort.containerProps}>
           {list.length === 0 && (
             <tr><td colSpan={4 + (options ? 1 : 0) + (qtyToggle ? 1 : 0)} className="empty">등록된 항목이 없습니다.</td></tr>
           )}
-          {list.map((r, i) => (
-            <tr key={r.id}>
-              <td>
-                <div className="order-btns">
-                  <button className="btn sm" onClick={() => move(r, -1)}
-                    disabled={i === 0 || !orderCategory} aria-label="위로">▲</button>
-                  <button className="btn sm" onClick={() => move(r, 1)}
-                    disabled={i === list.length - 1 || !orderCategory} aria-label="아래로">▼</button>
-                </div>
+          {list.map((r) => (
+            <tr
+              key={r.id}
+              data-sort-id={r.id}
+              className={`sortable-row ${sort.dragId === String(r.id) ? "is-dragging" : ""}`}
+            >
+              <td className="drag-cell">
+                <span className="drag-handle" aria-hidden="true">⠿</span>
               </td>
               <td>
                 <span className="chip" onClick={() => rename(r)}>{r.name}</span>

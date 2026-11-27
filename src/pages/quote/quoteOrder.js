@@ -4,7 +4,7 @@
 
 export const QUOTE_ORDER_KEY = "room9_quote_order_v1";
 
-export const ORDER_CATEGORIES = ["base", "addon", "care", "parts", "discounts"];
+export const ORDER_CATEGORIES = ["base", "addon", "care", "parts", "discounts", "partMajors"];
 
 function readStore() {
   try {
@@ -65,4 +65,24 @@ export function resetOrder(category) {
   const store = readStore();
   delete store[category];
   writeStore(store);
+}
+
+// 꾹 눌러 끌어서 옮길 때: 항목을 목표 인덱스 자리로 옮기고 저장한다.
+// (from → to 자리로 끼워 넣기, 나머지는 한 칸씩 밀린다)
+// 화면에 보이는 순서(저장된 순서 반영본)를 기준으로 계산해, 넘겨준 목록이
+// 조금 늦은 값이어도 저장된 순서와 어긋나지 않는다.
+export function moveToIndex(items, category, id, toIndex) {
+  const list = items ?? [];
+  const ids = applyOrder(list, category).map((item) => String(item.id));
+  const from = ids.indexOf(String(id));
+  const target = Math.round(Number(toIndex));
+  if (from < 0 || !Number.isFinite(target)) return list;
+  const to = Math.max(0, Math.min(ids.length - 1, target));
+  if (to === from) return list;
+  const [moved] = ids.splice(from, 1);
+  ids.splice(to, 0, moved);
+  const store = readStore();
+  store[category] = ids;
+  writeStore(store);
+  return applyOrder(list, category);
 }

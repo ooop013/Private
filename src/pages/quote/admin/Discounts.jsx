@@ -1,13 +1,37 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "../../../lib/supabase";
 import { onEnter } from "../../../lib/utils";
-import { applyOrder, moveInOrder } from "../quoteOrder";
+import { applyOrder, moveToIndex } from "../quoteOrder";
+import { resolveTargetIndex, useLongPressSort } from "../useLongPressSort";
 
 export default function Discounts({ user }) {
   const [rows, setRows] = useState([]);
   const [label, setLabel] = useState("");
   const [percent, setPercent] = useState("");
   const [orderTick, setOrderTick] = useState(0);
+
+  const orderedRows = applyOrder(rows, "discounts");
+  // 드래그 도중에도 항상 최신 목록을 보도록 ref에 담아 둔다.
+  const listRef = useRef(orderedRows);
+  useEffect(() => {
+    listRef.current = orderedRows;
+  }, [orderedRows]);
+
+  // 꾹 눌러 끌어 순서 이동 (표 행 기준 세로)
+  const sort = useLongPressSort({
+    axis: "y",
+    onMove: (fromId, hoverId, after) => {
+      const current = listRef.current ?? [];
+      const ids = current.map((r) => String(r.id));
+      const from = ids.indexOf(String(fromId));
+      const hover = ids.indexOf(String(hoverId));
+      if (from < 0 || hover < 0) return;
+      const target = resolveTargetIndex(from, hover, after);
+      if (target === from) return;
+      moveToIndex(current, "discounts", fromId, target);
+      setOrderTick((n) => n + 1);
+    },
+  });
 
   const load = useCallback(async () => {
     const { data } = await supabase.from("discount_options").select("*").order("percent");
@@ -48,12 +72,7 @@ export default function Discounts({ user }) {
     load();
   }
 
-  const orderedRows = applyOrder(rows, "discounts");
   void orderTick;
-  function move(r, delta) {
-    moveInOrder(orderedRows, "discounts", r.id, delta);
-    setOrderTick((n) => n + 1);
-  }
 
   return (
     <div>
@@ -61,22 +80,24 @@ export default function Discounts({ user }) {
         <h1 className="page-title">할인율 옵션 관리</h1>
       </div>
       <div className="panel">
-        <div className="hint" style={{ marginBottom: 14 }}>
+        <div className="hint" style={{ marginBottom: 10 }}>
           견적 작성 화면에는 ‘없음(0%)’이 항상 기본으로 표시되고, 아래 등록한 옵션이 그 뒤에 추가됩니다.
+          항목이나 <b>⠿</b>을 꾹 눌러(0.25초) 위아래로 끌면 순서가 바뀝니다.
         </div>
-        <table className="table">
-          <thead><tr><th style={{ width: 58 }}>순서</th><th>이름</th><th className="r">할인율(%)</th><th></th></tr></thead>
-          <tbody>
+        <table className="table sortable-table">
+          <thead><tr><th style={{ width: 40 }} aria-label="순서 이동" /><th>이름</th><th className="r">할인율(%)</th><th></th></tr></thead>
+          <tbody {...sort.containerProps}>
             {orderedRows.length === 0 && (
               <tr><td colSpan={4} className="empty">등록된 할인 옵션이 없습니다.</td></tr>
             )}
-            {orderedRows.map((r, i) => (
-              <tr key={r.id}>
-                <td>
-                  <div className="order-btns">
-                    <button className="btn sm" onClick={() => move(r, -1)} disabled={i === 0} aria-label="위로">▲</button>
-                    <button className="btn sm" onClick={() => move(r, 1)} disabled={i === orderedRows.length - 1} aria-label="아래로">▼</button>
-                  </div>
+            {orderedRows.map((r) => (
+              <tr
+                key={r.id}
+                data-sort-id={r.id}
+                className={`sortable-row ${sort.dragId === String(r.id) ? "is-dragging" : ""}`}
+              >
+                <td className="drag-cell">
+                  <span className="drag-handle" aria-hidden="true">⠿</span>
                 </td>
                 <td><span className="chip" onClick={() => rename(r)}>{r.label}</span></td>
                 <td className="r">

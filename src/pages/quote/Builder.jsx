@@ -4,6 +4,7 @@ import { today, onEnter, won } from "../../lib/utils";
 import { getBaseMenuOptions, parsePrice } from "./baseMenuOptions";
 import { isCareAddon } from "./addonGroups";
 import { applyOrder } from "./quoteOrder";
+import { getPartCategory, groupParts } from "./partCategories";
 import { isAddonQtyEnabled, readAddonQtyPrefs } from "./addonQtyPrefs";
 
 // 이름으로 빠르게 걸러보는 입력창 (검색어가 비면 전체를 그대로 보여준다)
@@ -23,6 +24,56 @@ function matchName(name, keyword) {
   const k = keyword.trim().toLowerCase();
   if (!k) return true;
   return String(name).toLowerCase().includes(k);
+}
+
+// 파츠 한 줄: 이름·단가와 − 수량 + 스테퍼를 바로 조작한다.
+function PartRow({ part, qty, price, unitPrice, onBump, categoryLabel }) {
+  const missing = qty > 0 && price == null;
+  return (
+    <div className={`part-row ${qty > 0 ? "selected" : ""}`}>
+      <div className="part-row-thumb">
+        {part.image_url
+          ? <img src={part.image_url} alt="" />
+          : <span aria-hidden="true">✦</span>}
+      </div>
+      <div className="part-row-body">
+        <div className="part-row-name">{part.name}</div>
+        <div className="part-row-meta">
+          {categoryLabel ? `${categoryLabel} · ` : ""}
+          {unitPrice == null ? "가격 규칙 없음" : `1개 ${won(unitPrice)}`}
+        </div>
+      </div>
+      <div className="qty-stepper">
+        <button type="button" onClick={() => onBump(-1)} disabled={qty === 0} aria-label="수량 줄이기">−</button>
+        <span>{qty}</span>
+        <button type="button" onClick={() => onBump(1)} aria-label="수량 늘리기">+</button>
+      </div>
+      <div className={`part-row-amt ${missing ? "warn" : ""}`}>
+        {qty <= 0 ? "" : missing ? "규칙 없음" : won(price)}
+      </div>
+    </div>
+  );
+}
+
+// 담은 파츠: 동그란 미니 아이콘 + 우상단 × 배지 + 아래 이름·수량
+function PartTrayItem({ part, onOpen, onRemove }) {
+  const initials = String(part.name ?? "").replace(/\s+/g, "").slice(0, 2) || "✦";
+  return (
+    <div className="tray-item">
+      <button type="button" className="tray-thumb" onClick={onOpen}
+        title={`${part.name} · ${won(part.price ?? 0)}`}>
+        {part.image_url
+          ? <img src={part.image_url} alt={part.name} />
+          : <span className="tray-initial" aria-hidden="true">{initials}</span>}
+      </button>
+      <button type="button" className="tray-remove" onClick={onRemove}
+        aria-label={`${part.name} 빼기`}>×</button>
+      <div className="tray-label">
+        <span className="tray-name" onClick={onOpen} title={part.name}>{part.name}</span>
+        <b className="tray-qty">×{part.qty}</b>
+      </div>
+    </div>
+  );
 }
 
 // 세부 옵션의 추가/할인 금액 표기: 0원은 생략, +3,000원 / -3,000원
@@ -108,6 +159,9 @@ export default function Builder({ user }) {
   const [addonSearch, setAddonSearch] = useState("");
   const [careSearch, setCareSearch] = useState("");
   const [partSearch, setPartSearch] = useState("");
+  // 파츠 패널: 평소엔 대분류 칩 한 줄만, 누르면 그 아래에 중분류 → 금액·수량
+  const [partMajor, setPartMajor] = useState("");
+  const [partMinor, setPartMinor] = useState("");
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -220,6 +274,38 @@ export default function Builder({ user }) {
     () => orderedParts.filter((p) => matchName(p.name, partSearch)),
     [orderedParts, partSearch]
   );
+
+  // 대분류 → 중분류로 묶은 파츠. 대분류 순서는 관리 화면에서 바꾼 순서를 따른다.
+  const partGroups = useMemo(() => groupParts(orderedParts), [orderedParts]);
+  const activeGroup = partGroups.find((g) => g.major === partMajor) ?? null;
+  const activeMinorGroup = activeGroup
+    ? activeGroup.minors.find((m) => m.minor === partMinor) ?? activeGroup.minors[0]
+    : null;
+  const partSearchKey = partSearch.trim();
+
+  // 대분류를 누르면 펼치고, 같은 대분류를 다시 누르면 접는다.
+  function toggleMajor(major) {
+    if (partMajor === major) {
+      setPartMajor("");
+      setPartMinor("");
+      return;
+    }
+    const group = partGroups.find((g) => g.major === major);
+    setPartMajor(major);
+    setPartMinor(group?.minors[0]?.minor ?? "");
+  }
+  // 담은 파츠 아이콘을 누르면 그 파츠의 대분류·중분류로 바로 이동한다.
+  function focusPart(part) {
+    const { major, minor } = getPartCategory(part);
+    setPartSearch("");
+    setPartMajor(major);
+    setPartMinor(minor);
+  }
+  const selectedInGroup = (group) =>
+    group.minors.reduce(
+      (a, m) => a + m.parts.filter((p) => (partQty[p.id] ?? 0) > 0).length,
+      0
+    );
 
   const selectedParts = useMemo(
     () => orderedParts
@@ -506,34 +592,119 @@ export default function Builder({ user }) {
           <h3 style={{ margin: 0 }}>파츠 선택</h3>
           <SearchInput value={partSearch} onChange={setPartSearch} placeholder="파츠 검색" />
         </div>
-        <div className="part-grid">
-          {parts.length === 0 && <span className="chip-empty">등록된 파츠가 없습니다.</span>}
-          {parts.length > 0 && shownParts.length === 0 && (
-            <span className="chip-empty">‘{partSearch}’에 맞는 파츠가 없습니다.</span>
-          )}
-          {shownParts.map((p) => {
-            const qty = partQty[p.id] ?? 0;
-            const price = qty > 0 ? tierPrice(p, qty) : 0;
-            return (
-              <div className={`part-card ${qty > 0 ? "selected" : ""}`} key={p.id}>
-                {p.image_url
-                  ? <img src={p.image_url} alt={p.name} />
-                  : <div className="part-noimg">사진 없음</div>}
-                <div className="name">{p.name}</div>
-                <div className="qty-stepper">
-                  <button onClick={() => changeQty(p.id, -1)} disabled={qty === 0}>−</button>
-                  <span>{qty}</span>
-                  <button onClick={() => changeQty(p.id, 1)}>+</button>
-                </div>
-                {qty > 0 && (
-                  price == null
-                    ? <div className="part-warn">이 수량 가격 규칙 없음</div>
-                    : <div className="part-amt">{won(price)}</div>
-                )}
+
+        {selectedParts.length > 0 && (
+          <div className="part-tray-wrap">
+            <div className="part-tray-head">
+              <span>담은 파츠 <b>{selectedParts.length}</b></span>
+              <span className="muted">{won(partsAmount)}</span>
+            </div>
+            <div className="part-tray">
+              {selectedParts.map((p) => (
+                <PartTrayItem
+                  key={p.id}
+                  part={p}
+                  onOpen={() => focusPart(p)}
+                  onRemove={() => changeQty(p.id, -p.qty)}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {partSearchKey ? (
+          <div className="part-open">
+            <div className="subhead" style={{ marginTop: 0 }}>
+              ‘{partSearchKey}’ 검색 결과 <b>{shownParts.length}</b>
+            </div>
+            <div className="part-list">
+              {parts.length > 0 && shownParts.length === 0 && (
+                <span className="chip-empty">‘{partSearchKey}’에 맞는 파츠가 없습니다.</span>
+              )}
+              {shownParts.map((p) => {
+                const qty = partQty[p.id] ?? 0;
+                const cat = getPartCategory(p);
+                return (
+                  <PartRow
+                    key={p.id}
+                    part={p}
+                    qty={qty}
+                    price={qty > 0 ? tierPrice(p, qty) : 0}
+                    unitPrice={tierPrice(p, 1)}
+                    onBump={(d) => changeQty(p.id, d)}
+                    categoryLabel={`${cat.major}·${cat.minor}`}
+                  />
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          <div className="part-open">
+            {parts.length === 0 && <span className="chip-empty">등록된 파츠가 없습니다.</span>}
+            <div className="chip-row part-major-row">
+              {partGroups.map((g) => {
+                const on = partMajor === g.major;
+                const picked = selectedInGroup(g);
+                return (
+                  <span
+                    key={g.major}
+                    className={`chip part-major ${on ? "on" : ""}`}
+                    onClick={() => toggleMajor(g.major)}
+                    aria-expanded={on}
+                  >
+                    {g.major}
+                    {picked > 0 && <b className="chip-count">{picked}</b>}
+                    <b className="major-caret" aria-hidden="true">{on ? "−" : "+"}</b>
+                  </span>
+                );
+              })}
+            </div>
+            {!activeGroup && parts.length > 0 && (
+              <div className="hint" style={{ marginTop: 8 }}>
+                대분류를 누르면 그 안의 중분류 · 금액 · 수량이 펼쳐져요. 담은 파츠는 위에 계속 남아 있어요.
               </div>
-            );
-          })}
-        </div>
+            )}
+            {activeGroup && (
+              <div className="part-body">
+                {activeGroup.minors.length > 1 && (
+                  <div className="chip-row part-minor-row">
+                    {activeGroup.minors.map((m) => (
+                      <span
+                        key={m.minor}
+                        className={`chip sm ${activeMinorGroup?.minor === m.minor ? "on" : ""}`}
+                        onClick={() => setPartMinor(m.minor)}
+                      >
+                        {m.minor} <b className="chip-count">{m.parts.length}</b>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {activeGroup.minors.length === 1 && (
+                  <div className="subhead" style={{ marginTop: 0 }}>
+                    {activeGroup.major === activeGroup.minors[0].minor
+                      ? activeGroup.major
+                      : `${activeGroup.major} · ${activeGroup.minors[0].minor}`}
+                  </div>
+                )}
+                <div className="part-list">
+                  {(activeMinorGroup?.parts ?? []).map((p) => {
+                    const qty = partQty[p.id] ?? 0;
+                    return (
+                      <PartRow
+                        key={p.id}
+                        part={p}
+                        qty={qty}
+                        price={qty > 0 ? tierPrice(p, qty) : 0}
+                        unitPrice={tierPrice(p, 1)}
+                        onBump={(d) => changeQty(p.id, d)}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="panel">

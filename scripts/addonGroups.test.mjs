@@ -19,9 +19,11 @@ globalThis.localStorage = makeLocalStorage();
 
 const {
   ADDON_GROUP_KEY,
+  ADDON_GROUP_NAME_KEY,
   isCareAddon,
   splitAddons,
   setAddonGroup,
+  setAddonGroupByName,
   clearAddonGroup,
 } = await import("../src/pages/quote/addonGroups.js");
 
@@ -105,6 +107,32 @@ test("splitAddons가 저장된 분류를 따라 두 목록으로 나눈다", () 
   const { addon, care } = splitAddons(list);
   assert.deepEqual(addon.map((x) => x.id), ["a1", "a2"]);
   assert.deepEqual(care.map((x) => x.id), ["old1", "a4"]);
+});
+
+// 9) id를 받지 못해도 이름으로 기억해 두면 올바른 표에 남는다
+//    (insert 응답이 비었거나 조회가 막힌 경우의 안전장치)
+test("id 없이 이름으로 저장한 분류도 그대로 따른다", () => {
+  assert.equal(setAddonGroupByName("새로 넣은 보강 옵션", "care"), true);
+  assert.equal(isCareAddon({ id: "zz-new", name: "새로 넣은 보강 옵션" }), true);
+  const saved = JSON.parse(globalThis.localStorage.getItem(ADDON_GROUP_NAME_KEY));
+  assert.equal(saved["새로 넣은 보강 옵션"], "care");
+});
+
+// 10) id 저장값이 있으면 이름 저장값보다 먼저 본다
+test("id 저장값이 이름 저장값을 이긴다", () => {
+  setAddonGroupByName("이름충돌", "care");
+  setAddonGroup("id-win", "addon", "이름충돌");
+  assert.equal(isCareAddon({ id: "id-win", name: "이름충돌" }), false);
+});
+
+// 11) 삭제하면 id·이름 저장값이 함께 정리된다
+test("clearAddonGroup이 id와 이름 저장값을 함께 지운다", () => {
+  setAddonGroup("del-1", "care");
+  setAddonGroupByName("지울 항목", "care");
+  assert.equal(clearAddonGroup("del-1", "지울 항목"), true);
+  assert.equal(JSON.parse(globalThis.localStorage.getItem(ADDON_GROUP_KEY))["del-1"], undefined);
+  assert.equal(JSON.parse(globalThis.localStorage.getItem(ADDON_GROUP_NAME_KEY))["지울 항목"], undefined);
+  assert.equal(isCareAddon({ id: "del-1", name: "지울 항목" }), false, "이름 키워드 판별(addon)로 돌아간다");
 });
 
 const failed = results.filter((r) => !r.ok);
