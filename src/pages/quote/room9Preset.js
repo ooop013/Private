@@ -8,7 +8,7 @@ const unit = (price) => ({
   tiers: [{ qty: 1, price }],
 });
 
-export const ROOM9_UNIT_PRICES = [1000, 2000, 3000, 3500, 4000, 5000, 6000, 7000, 8000, 10000, 11000, 15000, 17000];
+export const ROOM9_UNIT_PRICES = [1000, 2000, 3000, 3500, 4000, 5000, 6000, 7000, 8000, 10000, 11000, 15000, 17000, 20000];
 
 export const ROOM9_PRESET = {
   baseMenus: [
