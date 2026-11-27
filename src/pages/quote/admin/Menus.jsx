@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "../../../lib/supabase";
-import { onEnter } from "../../../lib/utils";
+import { onEnter, won } from "../../../lib/utils";
+import { Modal } from "../../../components/Ui";
+import {
+  getBaseMenuOptions,
+  saveBaseMenuOptions,
+  renameBaseMenuOptions,
+  newBaseMenuOption,
+} from "../baseMenuOptions";
 
-function MenuTable({ title, table, rows, onChange }) {
+function MenuTable({ title, table, rows, onChange, options }) {
   const [newName, setNewName] = useState("");
 
   async function add() {
@@ -17,6 +24,8 @@ function MenuTable({ title, table, rows, onChange }) {
     const name = prompt("이름 수정", r.name)?.trim();
     if (!name || name === r.name) return;
     await supabase.from(table).update({ name }).eq("id", r.id);
+    // 기본메뉴 이름을 바꾸면 저장해 둔 세부 옵션도 새 이름으로 따라간다.
+    if (options) renameBaseMenuOptions(r.name, name);
     onChange();
   }
   async function updatePrice(r, value) {
@@ -35,10 +44,17 @@ function MenuTable({ title, table, rows, onChange }) {
     <div className="panel">
       <h3>{title}</h3>
       <table className="table">
-        <thead><tr><th>이름</th><th className="r">금액</th><th></th></tr></thead>
+        <thead>
+          <tr>
+            <th>이름</th>
+            <th className="r">금액</th>
+            {options && <th className="r">세부옵션</th>}
+            <th></th>
+          </tr>
+        </thead>
         <tbody>
           {rows.list.length === 0 && (
-            <tr><td colSpan={3} className="empty">등록된 항목이 없습니다.</td></tr>
+            <tr><td colSpan={options ? 4 : 3} className="empty">등록된 항목이 없습니다.</td></tr>
           )}
           {rows.list.map((r) => (
             <tr key={r.id}>
@@ -55,6 +71,13 @@ function MenuTable({ title, table, rows, onChange }) {
                   onKeyDown={(e) => onEnter(e, () => e.currentTarget.blur())}
                 />
               </td>
+              {options && (
+                <td className="r">
+                  <button className="btn sm" onClick={() => options.onEdit(r)}>
+                    옵션 ({options.countFor(r)})
+                  </button>
+                </td>
+              )}
               <td className="r"><button className="btn sm danger" onClick={() => remove(r)}>삭제</button></td>
             </tr>
           ))}
@@ -74,6 +97,9 @@ function MenuTable({ title, table, rows, onChange }) {
 export default function Menus({ user }) {
   const [baseMenus, setBaseMenus] = useState([]);
   const [addonMenus, setAddonMenus] = useState([]);
+  const [optionMenu, setOptionMenu] = useState(null);
+  const [optionRows, setOptionRows] = useState([]);
+  const [optionTick, setOptionTick] = useState(0);
 
   const load = useCallback(async () => {
     const [b, a] = await Promise.all([
@@ -90,15 +116,97 @@ export default function Menus({ user }) {
     load();
   }, [load]);
 
+  function openOptions(menu) {
+    setOptionMenu(menu);
+    setOptionRows(getBaseMenuOptions(menu.name));
+  }
+
+  function patchOption(id, patch) {
+    setOptionRows((rows) => rows.map((o) => (o.id === id ? { ...o, ...patch } : o)));
+  }
+
+  function saveOptions() {
+    if (!optionMenu) return;
+    const cleaned = optionRows
+      .map((o) => ({ ...o, label: o.label.trim() }))
+      .filter((o) => o.label);
+    if (!saveBaseMenuOptions(optionMenu.name, cleaned)) {
+      alert("저장에 실패했습니다. 브라우저 저장 공간을 확인해 주세요.");
+      return;
+    }
+    setOptionTick((n) => n + 1);
+    setOptionMenu(null);
+    setOptionRows([]);
+  }
+
   return (
     <div>
       <div className="page-head">
         <h1 className="page-title">기본/추가메뉴 관리</h1>
       </div>
       <MenuTable title="기본메뉴 (단일 선택)" table="base_menus"
-        rows={{ list: baseMenus, userId: user.id }} onChange={load} />
+        rows={{ list: baseMenus, userId: user.id }} onChange={load}
+        options={{
+          countFor: (r) => {
+            void optionTick; // 옵션 저장 후 개수 표시를 다시 계산한다.
+            return getBaseMenuOptions(r.name).length;
+          },
+          onEdit: openOptions,
+        }} />
       <MenuTable title="추가메뉴 (다중 선택)" table="addon_menus"
         rows={{ list: addonMenus, userId: user.id }} onChange={load} />
+
+      {optionMenu && (
+        <Modal title={`세부 옵션 · ${optionMenu.name}`} wide onClose={() => setOptionMenu(null)}>
+          <div className="hint" style={{ marginBottom: 14 }}>
+            이 메뉴를 고르면 견적 작성 화면에 아래 옵션 칩이 펼쳐집니다.
+            추가금을 넣으면 견적 합계에 함께 더해져요.
+          </div>
+          <table className="table">
+            <thead>
+              <tr><th>옵션 이름</th><th className="r">추가금</th><th></th></tr>
+            </thead>
+            <tbody>
+              {optionRows.length === 0 && (
+                <tr><td colSpan={3} className="empty">등록된 세부 옵션이 없습니다.</td></tr>
+              )}
+              {optionRows.map((o) => (
+                <tr key={o.id}>
+                  <td>
+                    <input className="input sm" style={{ width: "100%" }} value={o.label}
+                      placeholder="예: 연하게"
+                      onChange={(e) => patchOption(o.id, { label: e.target.value })} />
+                  </td>
+                  <td className="r">
+                    <input className="input sm r" type="number" min="0" step="1000"
+                      value={o.price}
+                      onChange={(e) => patchOption(o.id, { price: e.target.value })} />
+                    <div className="hint">{won(o.price)}</div>
+                  </td>
+                  <td className="r">
+                    <button className="btn sm danger"
+                      onClick={() => setOptionRows((rows) => rows.filter((x) => x.id !== o.id))}>
+                      삭제
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+            <button className="btn" onClick={() => setOptionRows((rows) => [...rows, newBaseMenuOption()])}>
+              + 옵션 추가
+            </button>
+          </div>
+          <div className="hint" style={{ marginTop: 12 }}>
+            세부 옵션은 이 브라우저에만 저장됩니다(DB 구조는 그대로). 같은 폰·같은 브라우저에서 견적을 낼 때 그대로 적용돼요.
+          </div>
+          <div className="modal-actions">
+            <button className="btn" onClick={() => setOptionMenu(null)}>취소</button>
+            <button className="btn primary" onClick={saveOptions}>저장</button>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

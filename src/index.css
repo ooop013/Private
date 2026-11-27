@@ -789,6 +789,34 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 26px;
 }
 .summary-total span:last-child { font-family: var(--font-num); }
 
+/* ── 견적 시스템 : 세부옵션 · 검색 · 복사 알림 ── */
+.base-options {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 2px dashed #c3b79f;
+}
+.base-options .subhead { margin: 0 0 8px; }
+.base-options .subhead .muted { font-weight: 400; font-size: 11px; }
+.quote-search { width: 200px; }
+.copy-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 26px;
+  transform: translateX(-50%);
+  z-index: 60;
+  background: var(--ink);
+  color: var(--paper);
+  border: 2px solid var(--line);
+  padding: 10px 16px;
+  font-size: 12.5px;
+  font-weight: 700;
+  box-shadow: 3px 3px 0 var(--accent);
+  white-space: nowrap;
+  max-width: calc(100vw - 24px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* ── 방문예정 고객 ────────────────────── */
 .visit-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
 .visit-grid > .panel { grid-column: 1 / -1; }
@@ -1021,6 +1049,8 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 26px;
   .visit-form-row { grid-template-columns: 1fr; gap: 0; }
   .ledger-filter-bar { align-items: flex-start; flex-direction: column; }
   .ledger-filter-bar .input.sm { width: 100%; }
+  .quote-search { width: 100%; }
+  .copy-toast { bottom: calc(18px + env(safe-area-inset-bottom)); font-size: 11.5px; }
   .filters { width: 100%; }
   .auth-box { padding: 22px 18px; box-shadow: 5px 5px 0 var(--ink); }
   .notice-bar { font-size: 11px; }
