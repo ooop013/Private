@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "../../lib/supabase";
 import { today, won } from "../../lib/utils";
 import { getBaseMenuOptions } from "./baseMenuOptions";
+import { isCareAddon } from "./addonGroups";
+import { applyOrder } from "./quoteOrder";
 
 // 이름으로 빠르게 걸러보는 입력창 (검색어가 비면 전체를 그대로 보여준다)
 function SearchInput({ value, onChange, placeholder }) {
@@ -22,6 +24,24 @@ function matchName(name, keyword) {
   return String(name).toLowerCase().includes(k);
 }
 
+// 추가메뉴·추가 옵션 칩: 누르면 켜지고, 켜진 항목에는 − 수량 + 스테퍼가 붙는다.
+function AddonChip({ menu, qty, onToggle, onBump }) {
+  return (
+    <span className={`chip ${qty > 0 ? "on" : ""}`}>
+      <span onClick={onToggle}>
+        {menu.name} · {won(menu.price)}
+      </span>
+      {qty > 0 && (
+        <span className="chip-qty">
+          <button type="button" onClick={() => onBump(-1)} aria-label="수량 줄이기">−</button>
+          <b>{qty}</b>
+          <button type="button" onClick={() => onBump(1)} aria-label="수량 늘리기">+</button>
+        </span>
+      )}
+    </span>
+  );
+}
+
 export default function Builder({ user }) {
   const [baseMenus, setBaseMenus] = useState([]);
   const [addonMenus, setAddonMenus] = useState([]);
@@ -31,12 +51,13 @@ export default function Builder({ user }) {
 
   const [selectedBase, setSelectedBase] = useState("");
   const [selectedOptions, setSelectedOptions] = useState([]);
-  const [selectedAddons, setSelectedAddons] = useState([]);
+  const [addonQty, setAddonQty] = useState({}); // 추가메뉴·추가 옵션 공통 { id: 수량 }
   const [partQty, setPartQty] = useState({});
   const [selectedDiscount, setSelectedDiscount] = useState("none");
   const [flatDiscount, setFlatDiscount] = useState("0");
   const [baseSearch, setBaseSearch] = useState("");
   const [addonSearch, setAddonSearch] = useState("");
+  const [careSearch, setCareSearch] = useState("");
   const [partSearch, setPartSearch] = useState("");
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -101,33 +122,63 @@ export default function Builder({ user }) {
   function changeQty(partId, delta) {
     setPartQty((s) => ({ ...s, [partId]: Math.max(0, (s[partId] ?? 0) + delta) }));
   }
+  // 칩을 누르면 1개로 켜지고, 켜진 상태에서 다시 누르면 해제된다.
   function toggleAddon(id) {
-    setSelectedAddons((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+    setAddonQty((s) => {
+      const next = { ...s };
+      if (next[id]) delete next[id];
+      else next[id] = 1;
+      return next;
+    });
+  }
+  function bumpAddon(id, delta) {
+    setAddonQty((s) => {
+      const next = { ...s };
+      const qty = Math.max(0, (s[id] ?? 0) + delta);
+      if (qty === 0) delete next[id];
+      else next[id] = qty;
+      return next;
+    });
   }
 
+  // 관리 화면에서 ▲▼로 바꾼 순서를 견적 화면에도 그대로 쓴다.
+  const orderedBaseMenus = useMemo(() => applyOrder(baseMenus, "base"), [baseMenus]);
+  const orderedAddons = useMemo(
+    () => applyOrder(addonMenus.filter((m) => !isCareAddon(m.name)), "addon"),
+    [addonMenus]
+  );
+  const orderedCare = useMemo(
+    () => applyOrder(addonMenus.filter((m) => isCareAddon(m.name)), "care"),
+    [addonMenus]
+  );
+  const orderedParts = useMemo(() => applyOrder(parts, "parts"), [parts]);
+
   const shownBaseMenus = useMemo(
-    () => baseMenus.filter((m) => matchName(m.name, baseSearch)),
-    [baseMenus, baseSearch]
+    () => orderedBaseMenus.filter((m) => matchName(m.name, baseSearch)),
+    [orderedBaseMenus, baseSearch]
   );
   const shownAddonMenus = useMemo(
-    () => addonMenus.filter((m) => matchName(m.name, addonSearch)),
-    [addonMenus, addonSearch]
+    () => orderedAddons.filter((m) => matchName(m.name, addonSearch)),
+    [orderedAddons, addonSearch]
+  );
+  const shownCareMenus = useMemo(
+    () => orderedCare.filter((m) => matchName(m.name, careSearch)),
+    [orderedCare, careSearch]
   );
   const shownParts = useMemo(
-    () => parts.filter((p) => matchName(p.name, partSearch)),
-    [parts, partSearch]
+    () => orderedParts.filter((p) => matchName(p.name, partSearch)),
+    [orderedParts, partSearch]
   );
 
   const selectedParts = useMemo(
-    () => parts
+    () => orderedParts
       .map((p) => ({ ...p, qty: partQty[p.id] ?? 0 }))
       .filter((p) => p.qty > 0)
       .map((p) => ({ ...p, price: tierPrice(p, p.qty) })),
-    [parts, partQty, tierPrice]
+    [orderedParts, partQty, tierPrice]
   );
 
   const baseMenu = baseMenus.find((m) => m.id === selectedBase);
-  const addons = addonMenus.filter((m) => selectedAddons.includes(m.id));
 
   // 선택한 기본메뉴의 세부 옵션 (그라데이션 농도, 자석젤 손톱 가리기 등)
   const baseOptions = useMemo(
@@ -145,12 +196,23 @@ export default function Builder({ user }) {
       ? `${baseMenu.name} (${chosenOptions.map((o) => o.label).join(", ")})`
       : baseMenu.name
     : "";
-  const addonAmount = addons.reduce((a, m) => a + Number(m.price), 0);
+
+  const addons = orderedAddons
+    .map((m) => ({ ...m, qty: addonQty[m.id] ?? 0 }))
+    .filter((m) => m.qty > 0)
+    .map((m) => ({ ...m, amount: Number(m.price) * m.qty }));
+  const carePicks = orderedCare
+    .map((m) => ({ ...m, qty: addonQty[m.id] ?? 0 }))
+    .filter((m) => m.qty > 0)
+    .map((m) => ({ ...m, amount: Number(m.price) * m.qty }));
+
+  const addonAmount = addons.reduce((a, m) => a + m.amount, 0);
+  const careAmount = carePicks.reduce((a, m) => a + m.amount, 0);
   const partsAmount = selectedParts.reduce((a, p) => a + (p.price ?? 0), 0);
-  const subtotal = baseTotal + addonAmount + partsAmount;
+  const subtotal = baseTotal + addonAmount + careAmount + partsAmount;
 
   const allDiscounts = useMemo(
-    () => [{ id: "none", label: "없음", percent: 0 }, ...discountOptions],
+    () => [{ id: "none", label: "없음", percent: 0 }, ...applyOrder(discountOptions, "discounts")],
     [discountOptions]
   );
   const discount = allDiscounts.find((d) => d.id === selectedDiscount) ?? allDiscounts[0];
@@ -165,19 +227,27 @@ export default function Builder({ user }) {
   function resetForm() {
     setSelectedBase("");
     setSelectedOptions([]);
-    setSelectedAddons([]);
+    setAddonQty({});
     setPartQty({});
     setSelectedDiscount("none");
     setFlatDiscount("0");
     setCopied(false);
   }
 
+  // 수량이 2개 이상이면 ‘항목명 ×2’로 보여준다.
+  const withQty = (m) => (m.qty > 1 ? `${m.name} ×${m.qty}` : m.name);
+
   // 손님에게 그대로 붙여넣을 견적 안내 문구
   function quoteText() {
     const lines = ["[Room9 예상 견적 안내]"];
     lines.push(`• 기본: ${baseMenu ? `${baseLabel} ${won(baseTotal)}` : "선택 안 함"}`);
     if (addons.length) {
-      lines.push(`• 추가: ${addons.map((m) => `${m.name} ${won(m.price)}`).join(", ")} · ${won(addonAmount)}`);
+      lines.push(`• 추가: ${addons.map((m) => `${withQty(m)} ${won(m.amount)}`).join(", ")} · ${won(addonAmount)}`);
+    }
+    if (carePicks.length) {
+      lines.push(
+        `• 추가 옵션: ${carePicks.map((m) => `${withQty(m)} ${won(m.amount)}`).join(", ")} · ${won(careAmount)}`
+      );
     }
     if (selectedParts.length) {
       lines.push(
@@ -196,7 +266,7 @@ export default function Builder({ user }) {
   }
 
   async function copyQuote() {
-    if (!selectedBase && addons.length === 0 && selectedParts.length === 0) {
+    if (!selectedBase && addons.length === 0 && carePicks.length === 0 && selectedParts.length === 0) {
       alert("복사할 견적 내용이 없습니다. 메뉴나 파츠를 먼저 선택하세요.");
       return;
     }
@@ -237,7 +307,10 @@ export default function Builder({ user }) {
             options: chosenOptions.map((o) => ({ label: o.label, price: Number(o.price) })),
           }
         : null,
-      addons: addons.map((m) => ({ id: m.id, name: m.name, price: Number(m.price) })),
+      addons: [
+        ...addons.map((m) => ({ id: m.id, name: m.name, qty: m.qty, price: m.amount, group: "addon" })),
+        ...carePicks.map((m) => ({ id: m.id, name: m.name, qty: m.qty, price: m.amount, group: "care" })),
+      ],
       parts: selectedParts.map((p) => ({ id: p.id, name: p.name, qty: p.qty, price: p.price ?? 0 })),
       discount_percent: Number(discount.percent),
       total_amount: total,
@@ -277,7 +350,9 @@ export default function Builder({ user }) {
 
         {baseMenu && baseOptions.length > 0 && (
           <div className="base-options">
-            <div className="subhead">세부 옵션 · {baseMenu.name} <span className="muted">(여러 개 선택 가능)</span></div>
+            <div className="subhead">
+              세부 옵션 · {baseMenu.name} <span className="muted">(여러 개 선택 가능)</span>
+            </div>
             <div className="chip-row">
               {baseOptions.map((o) => (
                 <span key={o.id}
@@ -297,16 +372,14 @@ export default function Builder({ user }) {
           <SearchInput value={addonSearch} onChange={setAddonSearch} placeholder="추가메뉴 검색" />
         </div>
         <div className="chip-row">
-          {addonMenus.length === 0 && <span className="chip-empty">등록된 추가메뉴가 없습니다.</span>}
-          {addonMenus.length > 0 && shownAddonMenus.length === 0 && (
+          {orderedAddons.length === 0 && <span className="chip-empty">등록된 추가메뉴가 없습니다.</span>}
+          {orderedAddons.length > 0 && shownAddonMenus.length === 0 && (
             <span className="chip-empty">‘{addonSearch}’에 맞는 추가메뉴가 없습니다.</span>
           )}
           {shownAddonMenus.map((m) => (
-            <span key={m.id}
-              className={`chip ${selectedAddons.includes(m.id) ? "on" : ""}`}
-              onClick={() => toggleAddon(m.id)}>
-              {m.name} · {won(m.price)}
-            </span>
+            <AddonChip key={m.id} menu={m} qty={addonQty[m.id] ?? 0}
+              onToggle={() => toggleAddon(m.id)}
+              onBump={(d) => bumpAddon(m.id, d)} />
           ))}
         </div>
       </div>
@@ -386,12 +459,35 @@ export default function Builder({ user }) {
       </div>
 
       <div className="panel">
+        <div className="panel-head">
+          <h3 style={{ margin: 0 }}>
+            추가 옵션 <span className="muted" style={{ fontWeight: 400, fontSize: 11.5 }}>· 보강·케어</span>
+          </h3>
+          <SearchInput value={careSearch} onChange={setCareSearch} placeholder="추가 옵션 검색" />
+        </div>
+        <div className="chip-row">
+          {orderedCare.length === 0 && (
+            <span className="chip-empty">등록된 추가 옵션이 없습니다. ‘가격표 관리’에서 추가할 수 있어요.</span>
+          )}
+          {orderedCare.length > 0 && shownCareMenus.length === 0 && (
+            <span className="chip-empty">‘{careSearch}’에 맞는 추가 옵션이 없습니다.</span>
+          )}
+          {shownCareMenus.map((m) => (
+            <AddonChip key={m.id} menu={m} qty={addonQty[m.id] ?? 0}
+              onToggle={() => toggleAddon(m.id)}
+              onBump={(d) => bumpAddon(m.id, d)} />
+          ))}
+        </div>
+      </div>
+
+      <div className="panel">
         <h3>견적 요약</h3>
         <div className="summary-row"><span>기본메뉴</span><span>{baseMenu ? `${baseLabel} · ${won(baseTotal)}` : "선택 안 함"}</span></div>
         {chosenOptions.length > 0 && (
           <div className="summary-row"><span>세부옵션</span><span>{chosenOptions.map((o) => o.label).join(", ")} · {optionAmount > 0 ? `+${won(optionAmount)}` : "추가금 없음"}</span></div>
         )}
-        <div className="summary-row"><span>추가메뉴</span><span>{addons.length ? `${addons.map((m) => m.name).join(", ")} · ${won(addonAmount)}` : "없음"}</span></div>
+        <div className="summary-row"><span>추가메뉴</span><span>{addons.length ? `${addons.map(withQty).join(", ")} · ${won(addonAmount)}` : "없음"}</span></div>
+        <div className="summary-row"><span>추가 옵션</span><span>{carePicks.length ? `${carePicks.map(withQty).join(", ")} · ${won(careAmount)}` : "없음"}</span></div>
         <div className="summary-row"><span>파츠</span><span>{selectedParts.length ? `${selectedParts.map((p) => `${p.name} ${p.qty}개`).join(", ")} · ${won(partsAmount)}` : "없음"}</span></div>
         <div className="summary-row"><span>할인</span><span>{discountAmount > 0 ? `${Number(discount.percent) > 0 ? discount.label : ""}${Number(discount.percent) > 0 && flatAmount > 0 ? " + " : ""}${flatAmount > 0 ? `정액 ${won(flatAmount)}` : ""} (−${won(discountAmount)})` : discount.label}</span></div>
         {hasMissingTier && (

@@ -8,14 +8,16 @@ import {
   renameBaseMenuOptions,
   newBaseMenuOption,
 } from "../baseMenuOptions";
+import { splitAddons } from "../addonGroups";
+import { applyOrder, moveInOrder } from "../quoteOrder";
 
-function MenuTable({ title, table, rows, onChange, options }) {
+function MenuTable({ title, hint, table, list, userId, onChange, options, orderCategory, onMoved }) {
   const [newName, setNewName] = useState("");
 
   async function add() {
     const name = newName.trim();
     if (!name) return;
-    const { error } = await supabase.from(table).insert({ user_id: rows.userId, name, price: 0 });
+    const { error } = await supabase.from(table).insert({ user_id: userId, name, price: 0 });
     if (error) return alert("추가 실패: " + error.message);
     setNewName("");
     onChange();
@@ -39,13 +41,20 @@ function MenuTable({ title, table, rows, onChange, options }) {
     await supabase.from(table).delete().eq("id", r.id);
     onChange();
   }
+  function move(r, delta) {
+    if (!orderCategory) return;
+    moveInOrder(list, orderCategory, r.id, delta);
+    onMoved?.();
+  }
 
   return (
     <div className="panel">
       <h3>{title}</h3>
+      {hint && <div className="hint" style={{ marginBottom: 12 }}>{hint}</div>}
       <table className="table">
         <thead>
           <tr>
+            <th style={{ width: 58 }}>순서</th>
             <th>이름</th>
             <th className="r">금액</th>
             {options && <th className="r">세부옵션</th>}
@@ -53,11 +62,19 @@ function MenuTable({ title, table, rows, onChange, options }) {
           </tr>
         </thead>
         <tbody>
-          {rows.list.length === 0 && (
-            <tr><td colSpan={options ? 4 : 3} className="empty">등록된 항목이 없습니다.</td></tr>
+          {list.length === 0 && (
+            <tr><td colSpan={options ? 5 : 4} className="empty">등록된 항목이 없습니다.</td></tr>
           )}
-          {rows.list.map((r) => (
+          {list.map((r, i) => (
             <tr key={r.id}>
+              <td>
+                <div className="order-btns">
+                  <button className="btn sm" onClick={() => move(r, -1)}
+                    disabled={i === 0 || !orderCategory} aria-label="위로">▲</button>
+                  <button className="btn sm" onClick={() => move(r, 1)}
+                    disabled={i === list.length - 1 || !orderCategory} aria-label="아래로">▼</button>
+                </div>
+              </td>
               <td>
                 <span className="chip" onClick={() => rename(r)}>{r.name}</span>
               </td>
@@ -100,6 +117,7 @@ export default function Menus({ user }) {
   const [optionMenu, setOptionMenu] = useState(null);
   const [optionRows, setOptionRows] = useState([]);
   const [optionTick, setOptionTick] = useState(0);
+  const [orderTick, setOrderTick] = useState(0);
 
   const load = useCallback(async () => {
     const [b, a] = await Promise.all([
@@ -139,13 +157,21 @@ export default function Menus({ user }) {
     setOptionRows([]);
   }
 
+  // 순서는 localStorage에 저장되므로, 바뀔 때마다 다시 읽어 정렬한다.
+  void orderTick;
+  const orderedBase = applyOrder(baseMenus, "base");
+  const grouped = splitAddons(addonMenus);
+  const orderedAddon = applyOrder(grouped.addon, "addon");
+  const orderedCare = applyOrder(grouped.care, "care");
+
   return (
     <div>
       <div className="page-head">
         <h1 className="page-title">기본/추가메뉴 관리</h1>
       </div>
       <MenuTable title="기본메뉴 (단일 선택)" table="base_menus"
-        rows={{ list: baseMenus, userId: user.id }} onChange={load}
+        list={orderedBase} userId={user.id} onChange={load}
+        orderCategory="base" onMoved={() => setOrderTick((n) => n + 1)}
         options={{
           countFor: (r) => {
             void optionTick; // 옵션 저장 후 개수 표시를 다시 계산한다.
@@ -153,8 +179,16 @@ export default function Menus({ user }) {
           },
           onEdit: openOptions,
         }} />
+
       <MenuTable title="추가메뉴 (다중 선택)" table="addon_menus"
-        rows={{ list: addonMenus, userId: user.id }} onChange={load} />
+        hint="제거·연장 1손·기장추가·야간시술처럼 시술에 바로 붙는 항목입니다."
+        list={orderedAddon} userId={user.id} onChange={load}
+        orderCategory="addon" onMoved={() => setOrderTick((n) => n + 1)} />
+
+      <MenuTable title="추가 옵션 (보강·케어)" table="addon_menus"
+        hint="하드젤·리페어·추가 오버레이·랩핑·길이보수·페디 딥케어처럼 보강·케어 항목입니다. 같은 addon_menus 테이블을 쓰고, 이름에 하드젤·리페어·오버레이·랩핑·보수·딥케어·각질·케어가 들어가면 이 목록에 모입니다."
+        list={orderedCare} userId={user.id} onChange={load}
+        orderCategory="care" onMoved={() => setOrderTick((n) => n + 1)} />
 
       {optionMenu && (
         <Modal title={`세부 옵션 · ${optionMenu.name}`} wide onClose={() => setOptionMenu(null)}>

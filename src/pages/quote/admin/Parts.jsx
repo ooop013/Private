@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "../../../lib/supabase";
 import { Modal } from "../../../components/Ui";
+import { applyOrder, moveInOrder } from "../quoteOrder";
 
 const EMPTY = { name: "", rule_id: "", file: null };
 
@@ -9,6 +10,7 @@ export default function Parts({ user }) {
   const [rules, setRules] = useState([]);
   const [modal, setModal] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [orderTick, setOrderTick] = useState(0);
 
   const load = useCallback(async () => {
     const [p, r] = await Promise.all([
@@ -69,6 +71,14 @@ export default function Parts({ user }) {
     load();
   }
 
+  function move(p, delta) {
+    moveInOrder(orderedParts, "parts", p.id, delta);
+    setOrderTick((n) => n + 1);
+  }
+
+  const orderedParts = applyOrder(parts, "parts");
+  void orderTick;
+
   return (
     <div>
       <div className="page-head">
@@ -90,7 +100,7 @@ export default function Parts({ user }) {
         )}
         <div className="part-grid">
           {parts.length === 0 && <span className="chip-empty">등록된 파츠가 없습니다.</span>}
-          {parts.map((p) => (
+          {orderedParts.map((p, i) => (
             <div className="part-admin-card" key={p.id}>
               {p.image_url
                 ? <img src={p.image_url} alt={p.name} />
@@ -104,6 +114,10 @@ export default function Parts({ user }) {
                 <option value="">규칙 미지정</option>
                 {rules.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
               </select>
+              <div style={{ display: "flex", gap: 6, marginTop: 8, justifyContent: "center" }}>
+                <button className="btn sm" onClick={() => move(p, -1)} disabled={i === 0} aria-label="위로">▲</button>
+                <button className="btn sm" onClick={() => move(p, 1)} disabled={i === orderedParts.length - 1} aria-label="아래로">▼</button>
+              </div>
               <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
                 <button className="btn sm" onClick={() => setModal({
                   mode: "edit", id: p.id, image_url: p.image_url,

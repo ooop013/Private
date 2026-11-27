@@ -798,6 +798,29 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 26px;
 .base-options .subhead { margin: 0 0 8px; }
 .base-options .subhead .muted { font-weight: 400; font-size: 11px; }
 .quote-search { width: 200px; }
+.chip-qty {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+  padding-left: 6px;
+  border-left: 2px solid currentColor;
+}
+.chip-qty button {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1.5px solid currentColor;
+  background: transparent;
+  color: inherit;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+.chip-qty button:hover { background: rgba(0, 0, 0, 0.08); }
+.chip-qty b { min-width: 14px; text-align: center; font-family: var(--font-num); }
+.order-btns { display: inline-flex; gap: 4px; }
+.order-btns .btn.sm { padding: 2px 5px; min-width: 26px; }
 .copy-toast {
   position: fixed;
   left: 50%;

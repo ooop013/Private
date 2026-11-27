@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "../../../lib/supabase";
 import { onEnter } from "../../../lib/utils";
+import { applyOrder, moveInOrder } from "../quoteOrder";
 
 export default function Discounts({ user }) {
   const [rows, setRows] = useState([]);
   const [label, setLabel] = useState("");
   const [percent, setPercent] = useState("");
+  const [orderTick, setOrderTick] = useState(0);
 
   const load = useCallback(async () => {
     const { data } = await supabase.from("discount_options").select("*").order("percent");
@@ -46,6 +48,13 @@ export default function Discounts({ user }) {
     load();
   }
 
+  const orderedRows = applyOrder(rows, "discounts");
+  void orderTick;
+  function move(r, delta) {
+    moveInOrder(orderedRows, "discounts", r.id, delta);
+    setOrderTick((n) => n + 1);
+  }
+
   return (
     <div>
       <div className="page-head">
@@ -56,13 +65,19 @@ export default function Discounts({ user }) {
           견적 작성 화면에는 ‘없음(0%)’이 항상 기본으로 표시되고, 아래 등록한 옵션이 그 뒤에 추가됩니다.
         </div>
         <table className="table">
-          <thead><tr><th>이름</th><th className="r">할인율(%)</th><th></th></tr></thead>
+          <thead><tr><th style={{ width: 58 }}>순서</th><th>이름</th><th className="r">할인율(%)</th><th></th></tr></thead>
           <tbody>
-            {rows.length === 0 && (
-              <tr><td colSpan={3} className="empty">등록된 할인 옵션이 없습니다.</td></tr>
+            {orderedRows.length === 0 && (
+              <tr><td colSpan={4} className="empty">등록된 할인 옵션이 없습니다.</td></tr>
             )}
-            {rows.map((r) => (
+            {orderedRows.map((r, i) => (
               <tr key={r.id}>
+                <td>
+                  <div className="order-btns">
+                    <button className="btn sm" onClick={() => move(r, -1)} disabled={i === 0} aria-label="위로">▲</button>
+                    <button className="btn sm" onClick={() => move(r, 1)} disabled={i === orderedRows.length - 1} aria-label="아래로">▼</button>
+                  </div>
+                </td>
                 <td><span className="chip" onClick={() => rename(r)}>{r.label}</span></td>
                 <td className="r">
                   <input
