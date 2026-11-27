@@ -6,6 +6,9 @@ import { isCareAddon } from "./addonGroups";
 import { applyOrder } from "./quoteOrder";
 import { getPartCategory, groupParts } from "./partCategories";
 import { isAddonQtyEnabled, readAddonQtyPrefs } from "./addonQtyPrefs";
+import { buildReceiptModel } from "./receipt";
+import { createReceiptPng } from "./receiptCanvas";
+import ReceiptModal from "./ReceiptModal";
 
 // 이름으로 빠르게 걸러보는 입력창 (검색어가 비면 전체를 그대로 보여준다)
 function SearchInput({ value, onChange, placeholder }) {
@@ -164,6 +167,8 @@ export default function Builder({ user }) {
   const [partMinor, setPartMinor] = useState("");
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [receipt, setReceipt] = useState(null); // { dataUrl, fileName }
+  const [receiptBusy, setReceiptBusy] = useState(false);
 
   const load = useCallback(async () => {
     const [b, a, t, p, d] = await Promise.all([
@@ -468,8 +473,11 @@ export default function Builder({ user }) {
     return lines.join("\n");
   }
 
+  const hasSelection =
+    Boolean(selectedBase) || addons.length > 0 || carePicks.length > 0 || selectedParts.length > 0;
+
   async function copyQuote() {
-    if (!selectedBase && addons.length === 0 && carePicks.length === 0 && selectedParts.length === 0) {
+    if (!hasSelection) {
       alert("복사할 견적 내용이 없습니다. 메뉴나 파츠를 먼저 선택하세요.");
       return;
     }
@@ -491,6 +499,49 @@ export default function Builder({ user }) {
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
       alert("복사에 실패했습니다. 아래 견적 요약을 직접 선택해 복사해 주세요.");
+    }
+  }
+
+  // 현재 선택을 그대로 영수증 이미지로 그려 미리보기 모달에 띄운다.
+  async function exportReceipt() {
+    if (!hasSelection) {
+      alert("영수증으로 만들 견적 내용이 없습니다. 메뉴나 파츠를 먼저 선택하세요.");
+      return;
+    }
+    const discountRowsForReceipt = [];
+    if (percentAmount > 0) discountRowsForReceipt.push({ label: discount.label, amount: percentAmount });
+    if (flatAmount > 0) discountRowsForReceipt.push({ label: flatLabel, amount: flatAmount });
+
+    const model = buildReceiptModel({
+      date: new Date(),
+      base: baseMenu
+        ? {
+            name: baseMenu.name,
+            price: baseAmount,
+            options: chosenOptions.map((o) => ({ label: o.label, price: Number(o.price) || 0 })),
+          }
+        : null,
+      addons: addons.map((m) => ({ name: m.name, qty: m.qty, amount: m.amount })),
+      care: carePicks.map((m) => ({ name: m.name, qty: m.qty, amount: m.amount })),
+      parts: selectedParts.map((p) => ({
+        name: p.name,
+        qty: p.qty,
+        amount: p.price ?? 0,
+        imageUrl: p.image_url ?? null,
+      })),
+      discounts: discountRowsForReceipt,
+      subtotal,
+      total,
+    });
+
+    setReceiptBusy(true);
+    try {
+      const { dataUrl, fileName } = await createReceiptPng(model);
+      setReceipt({ dataUrl, fileName: fileName || model.fileName });
+    } catch (err) {
+      alert("영수증 이미지를 만들지 못했어요. " + (err?.message ?? "잠시 후 다시 시도해 주세요."));
+    } finally {
+      setReceiptBusy(false);
     }
   }
 
@@ -847,6 +898,9 @@ export default function Builder({ user }) {
         </div>
         <div className="modal-actions">
           <button className="btn" onClick={copyQuote}>📋 견적서 복사</button>
+          <button className="btn" onClick={exportReceipt} disabled={receiptBusy}>
+            {receiptBusy ? "🧾 그리는 중…" : "🧾 영수증 이미지"}
+          </button>
           <button className="btn" onClick={resetForm}>초기화</button>
           <button className="btn primary" onClick={saveQuote} disabled={busy}>
             {busy ? "저장 중…" : "견적 저장"}
@@ -855,6 +909,14 @@ export default function Builder({ user }) {
       </div>
 
       {copied && <div className="copy-toast">📋 견적서가 복사됐어요! 카톡·DM에 붙여넣으세요</div>}
+
+      {receipt && (
+        <ReceiptModal
+          dataUrl={receipt.dataUrl}
+          fileName={receipt.fileName}
+          onClose={() => setReceipt(null)}
+        />
+      )}
     </div>
   );
 }
