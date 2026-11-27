@@ -132,13 +132,18 @@ export default function Parts({ user }) {
   }
 
   async function uploadImage(file) {
-    const ext = file.name.split(".").pop() || "jpg";
-    const path = `${user.id}/${crypto.randomUUID()}.${ext}`;
-    const { error } = await supabase.storage.from("parts").upload(path, file);
-    if (!error) return supabase.storage.from("parts").getPublicUrl(path).data.publicUrl;
-    // 'parts' 버킷에 INSERT(업로드) RLS 정책이 없으면 여기로 온다.
-    // 실패 알림을 띄우지 않고, 사진을 128px 이하 Data URL로 줄여 parts.image_url에 바로 저장한다.
-    console.warn("[parts] 스토리지 업로드 실패 → 사진을 줄여서 저장합니다:", error.message);
+    // 'parts' 버킷에 INSERT(업로드) RLS 정책이 없거나 권한이 막히면 업로드가 실패한다.
+    // 그때는 실패 알림을 띄우지 않고, 사진을 128px 이하 Data URL로 줄여
+    // parts.image_url(text)에 바로 저장한다.
+    try {
+      const ext = file.name.split(".").pop() || "jpg";
+      const path = `${user.id}/${crypto.randomUUID()}.${ext}`;
+      const { data, error } = await supabase.storage.from("parts").upload(path, file);
+      if (!error) return supabase.storage.from("parts").getPublicUrl(path).data.publicUrl;
+      console.warn("[parts] 스토리지 업로드 실패 → 사진을 줄여서 저장합니다:", error.message, data);
+    } catch (e) {
+      console.warn("[parts] 스토리지 업로드 예외 → 사진을 줄여서 저장합니다:", e?.message ?? e);
+    }
     return compressPartImage(file);
   }
 
