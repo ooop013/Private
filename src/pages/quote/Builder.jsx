@@ -236,18 +236,18 @@ export default function Builder({ user }) {
 
   // 수량이 2개 이상이면 ‘항목명 ×2’로 보여준다.
   const withQty = (m) => (m.qty > 1 ? `${m.name} ×${m.qty}` : m.name);
+  // 견적서 문구용: ‘연장 1손 ×2 (20,000원)’
+  const lineItem = (m) => `${withQty(m)} (${won(m.amount)})`;
 
   // 손님에게 그대로 붙여넣을 견적 안내 문구
   function quoteText() {
     const lines = ["[Room9 예상 견적 안내]"];
     lines.push(`• 기본: ${baseMenu ? `${baseLabel} ${won(baseTotal)}` : "선택 안 함"}`);
     if (addons.length) {
-      lines.push(`• 추가: ${addons.map((m) => `${withQty(m)} ${won(m.amount)}`).join(", ")} · ${won(addonAmount)}`);
+      lines.push(`• 추가: ${addons.map(lineItem).join(", ")}`);
     }
     if (carePicks.length) {
-      lines.push(
-        `• 추가 옵션: ${carePicks.map((m) => `${withQty(m)} ${won(m.amount)}`).join(", ")} · ${won(careAmount)}`
-      );
+      lines.push(`• 추가 옵션: ${carePicks.map(lineItem).join(", ")}`);
     }
     if (selectedParts.length) {
       lines.push(
