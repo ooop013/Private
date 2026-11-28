@@ -60,9 +60,15 @@ let syncInflight = null;
 
 export function syncQuotePrefs() {
   if (syncInflight) return syncInflight;
-  syncInflight = runSync().finally(() => {
-    syncInflight = null;
-  });
+  syncInflight = runSync()
+    .then((result) => {
+      // 앞선 변경이 아직 올라가지 않았으면 이번 기회에 올린다.
+      if (result?.synced && pendingKeys.size > 0) schedulePush([]);
+      return result;
+    })
+    .finally(() => {
+      syncInflight = null;
+    });
   return syncInflight;
 }
 
@@ -139,6 +145,11 @@ export function flushQuotePrefs() {
   pendingKeys.clear();
   // 실패하면 키를 되돌려 두고 다음 변경·화면 진입 때 다시 시도한다.
   pushing = runPush(keys)
+    .then((result) => {
+      // 올리는 동안 또 바뀌었으면 이어서 한 번 더 올린다(성공했을 때만).
+      if (result?.pushed && pendingKeys.size > 0) schedulePush([]);
+      return result;
+    })
     .catch(() => ({ pushed: false }))
     .finally(() => {
       pushing = null;
