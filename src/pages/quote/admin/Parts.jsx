@@ -4,6 +4,7 @@ import { Modal } from "../../../components/Ui";
 import { applyOrder, moveToIndex, moveVisibleToIndex } from "../quoteOrder";
 import { compressPartImage } from "../partImage";
 import { resolveTargetIndex, useLongPressSort } from "../useLongPressSort";
+import { useQuotePrefsSync } from "../useQuotePrefsSync";
 import {
   FALLBACK_MAJOR,
   PART_MAJOR_ORDER_CATEGORY,
@@ -26,6 +27,8 @@ export default function Parts({ user }) {
   const [modal, setModal] = useState(null);
   const [busy, setBusy] = useState(false);
   const [orderTick, setOrderTick] = useState(0);
+  // 계정에서 받은 파츠 분류·순서를 화면에 반영하기 위한 버전 숫자
+  const prefsVersion = useQuotePrefsSync();
   const [majorFilter, setMajorFilter] = useState("");
   // 대분류 삭제 확인 모달: { name, count, target }
   const [delMajor, setDelMajor] = useState(null);
@@ -47,12 +50,12 @@ export default function Parts({ user }) {
 
   void orderTick;
   const orderedParts = applyOrder(parts, "parts");
-  // 대분류 순서(orderTick)가 바뀌면 칩 순서를 다시 읽는다.
+  // 대분류 순서(orderTick)·계정에서 받은 값(prefsVersion)이 바뀌면 칩 순서를 다시 읽는다.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const categories = useMemo(() => collectCategories(orderedParts), [orderedParts, orderTick]);
+  const categories = useMemo(() => collectCategories(orderedParts), [orderedParts, orderTick, prefsVersion]);
   // 필터·선택지에 쓸 대분류 목록. 파츠가 없는 빈 대분류도 함께 나온다.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const majors = useMemo(() => knownMajors(orderedParts), [orderedParts, orderTick]);
+  const majors = useMemo(() => knownMajors(orderedParts), [orderedParts, orderTick, prefsVersion]);
   const majorCounts = useMemo(() => {
     const map = new Map();
     for (const p of orderedParts) {
@@ -60,11 +63,13 @@ export default function Parts({ user }) {
       map.set(major, (map.get(major) ?? 0) + 1);
     }
     return map;
-  }, [orderedParts]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orderedParts, prefsVersion]);
 
   const shownParts = useMemo(
     () => (majorFilter ? orderedParts.filter((p) => getPartCategory(p).major === majorFilter) : orderedParts),
-    [orderedParts, majorFilter]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [orderedParts, majorFilter, prefsVersion]
   );
   const shownRef = useRef(shownParts);
   useEffect(() => {

@@ -17,6 +17,7 @@
 //   `room9_part_majors_v1` = ["스톤", ..., "큐빅"]  (이름 목록, 순서는 위의 partMajors)
 
 import { QUOTE_ORDER_KEY, applyOrder } from "./quoteOrder.js";
+import { markPrefsChanged } from "./quotePrefs.js";
 
 export const PART_CATEGORY_KEY = "room9_part_category_v1";
 export const PART_MAJOR_LIST_KEY = "room9_part_majors_v1";
@@ -76,6 +77,8 @@ function readStore() {
 function writeStore(map) {
   try {
     localStorage.setItem(PART_CATEGORY_KEY, JSON.stringify(map));
+    // 분류가 바뀌면 계정에도 올려 폰·웹이 같은 분류를 쓰게 한다.
+    markPrefsChanged("partCategories");
     return true;
   } catch {
     return false;
@@ -133,6 +136,7 @@ function readMajorList() {
 function writeMajorList(names) {
   try {
     localStorage.setItem(PART_MAJOR_LIST_KEY, JSON.stringify([...new Set(names.map(String))]));
+    markPrefsChanged("partMajors");
     return true;
   } catch {
     return false;
@@ -268,6 +272,7 @@ function removeMajorFromOrder(major) {
     if (next.length === order.length) return false;
     store[PART_MAJOR_ORDER_CATEGORY] = next;
     localStorage.setItem(QUOTE_ORDER_KEY, JSON.stringify(store));
+    markPrefsChanged("quoteOrder");
     return true;
   } catch {
     return false;
@@ -292,6 +297,7 @@ function renameMajorInOrder(oldMajor, newMajor) {
     const unique = [...new Set(next.map(String))];
     store[PART_MAJOR_ORDER_CATEGORY] = unique;
     localStorage.setItem(QUOTE_ORDER_KEY, JSON.stringify(store));
+    markPrefsChanged("quoteOrder");
     return true;
   } catch {
     // 순서 저장소를 읽지 못해도 분류 이름 변경은 그대로 둔다.

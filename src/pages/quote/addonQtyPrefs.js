@@ -4,6 +4,8 @@
 // { [addon_menus.id]: true|false } 형태로 저장한다.
 // 저장된 값이 없으면 이름에 1손·1개·개당이 들어간 항목만 수량 ON으로 본다.
 
+import { markPrefsChanged } from "./quotePrefs.js";
+
 export const ADDON_QTY_KEY = "room9_addon_qty_enabled_v1";
 
 const QTY_NAME_PATTERN = /(1손|1개|개당)/;
@@ -25,6 +27,7 @@ export function readAddonQtyPrefs() {
 export function writeAddonQtyPrefs(prefs) {
   try {
     localStorage.setItem(ADDON_QTY_KEY, JSON.stringify(prefs));
+    markPrefsChanged("addonQtyPrefs");
     return true;
   } catch {
     return false;

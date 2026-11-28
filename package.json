@@ -8,7 +8,7 @@
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test:quote": "node scripts/addonGroups.test.mjs && node scripts/partCategories.test.mjs && node scripts/quoteOrder.test.mjs && node scripts/baseMenuOptions.test.mjs && node scripts/partImage.test.mjs && node scripts/receipt.test.mjs"
+    "test:quote": "node scripts/addonGroups.test.mjs && node scripts/partCategories.test.mjs && node scripts/quoteOrder.test.mjs && node scripts/baseMenuOptions.test.mjs && node scripts/partImage.test.mjs && node scripts/receipt.test.mjs && node scripts/quotePrefs.test.mjs && node scripts/coupons.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.110.0",

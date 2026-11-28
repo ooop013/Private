@@ -2,11 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "../../lib/supabase";
 import { today, onEnter, won } from "../../lib/utils";
 import { getBaseMenuOptions, parsePrice } from "./baseMenuOptions";
-import { syncBaseMenuOptions } from "./baseMenuOptionsRemote";
 import { isCareAddon } from "./addonGroups";
 import { applyOrder } from "./quoteOrder";
 import { getPartCategory, groupParts } from "./partCategories";
 import { isAddonQtyEnabled, readAddonQtyPrefs } from "./addonQtyPrefs";
+import { readCoupons, writeCoupons, makeCoupon } from "./coupons";
+import { useQuotePrefsSync } from "./useQuotePrefsSync";
 import { buildReceiptModel } from "./receipt";
 import { createReceiptPng } from "./receiptCanvas";
 import ReceiptModal from "./ReceiptModal";
@@ -92,35 +93,6 @@ function signedAmount(amount) {
   return `${amount > 0 ? "+" : ""}${won(amount)}`;
 }
 
-// 이달아가격할인 쿠폰: 발급한 쿠폰 목록은 이 브라우저에 남긴다.
-const IDALA_COUPON_KEY = "room9_idala_coupons_v1";
-const IDALA_COUPON_LABEL = "이달아가격할인";
-
-function readIdalaCoupons() {
-  try {
-    const raw = localStorage.getItem(IDALA_COUPON_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .map((c) => ({
-        id: String(c?.id ?? crypto.randomUUID()),
-        label: IDALA_COUPON_LABEL,
-        amount: Math.round(Number(c?.amount) || 0),
-      }))
-      .filter((c) => c.amount > 0);
-  } catch {
-    return [];
-  }
-}
-
-function writeIdalaCoupons(list) {
-  try {
-    localStorage.setItem(IDALA_COUPON_KEY, JSON.stringify(list));
-  } catch {
-    // 저장 공간이 없으면 이번 화면에서만 쓰도록 둔다.
-  }
-}
-
 // 추가메뉴·추가 옵션 칩: 누르면 켜지고, 수량 ON인 항목만 − 수량 + 스테퍼가 붙는다.
 function AddonChip({ menu, qty, qtyEnabled, onToggle, onBump }) {
   return (
@@ -152,12 +124,14 @@ export default function Builder({ user }) {
   const [partQty, setPartQty] = useState({});
   const [selectedDiscount, setSelectedDiscount] = useState("none");
   const [flatDiscount, setFlatDiscount] = useState("0");
-  const [coupons, setCoupons] = useState(readIdalaCoupons);
+  const [coupons, setCoupons] = useState(readCoupons);
   const [appliedCouponId, setAppliedCouponId] = useState("");
+  const [couponName, setCouponName] = useState("");
   const [couponAmount, setCouponAmount] = useState("");
-  const [targetAmount, setTargetAmount] = useState("");
   // 관리 화면에서 정한 추가메뉴·추가 옵션의 수량 스테퍼 ON/OFF 설정
-  const qtyPrefs = useMemo(() => readAddonQtyPrefs(), []);
+  const prefsVersion = useQuotePrefsSync();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const qtyPrefs = useMemo(() => readAddonQtyPrefs(), [prefsVersion]);
   const isQtyOn = (menu) => isAddonQtyEnabled(menu.id, menu.name, qtyPrefs);
   const [baseSearch, setBaseSearch] = useState("");
   const [addonSearch, setAddonSearch] = useState("");
@@ -170,8 +144,6 @@ export default function Builder({ user }) {
   const [busy, setBusy] = useState(false);
   const [receipt, setReceipt] = useState(null); // { dataUrl, fileName }
   const [receiptBusy, setReceiptBusy] = useState(false);
-  // 계정에 올려 둔 세부 옵션을 불러오면 화면을 다시 그리기 위한 카운터
-  const [optionsTick, setOptionsTick] = useState(0);
 
   const load = useCallback(async () => {
     const [b, a, t, p, d] = await Promise.all([
@@ -196,15 +168,13 @@ export default function Builder({ user }) {
 
   // 세부 옵션은 브라우저 저장소 + 계정(user metadata)을 함께 쓴다.
   // 폰에서 만든 옵션이 웹에서도, 웹에서 만든 옵션이 폰에서도 뜨도록 진입 시 맞춘다.
+  // (받아 온 값·바뀐 값은 useQuotePrefsSync 훅이 화면에 반영한다.)
+
+  // 다른 기기에서 발급한 쿠폰도 같이 보이도록 설정이 바뀔 때마다 다시 읽는다.
   useEffect(() => {
-    let alive = true;
-    syncBaseMenuOptions()
-      .then((r) => {
-        if (alive && r.changed) setOptionsTick((n) => n + 1);
-      })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, []);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setCoupons(readCoupons());
+  }, [prefsVersion]);
 
   // 같은 수량 티어가 있으면 그 금액을, 없으면 등록된 티어를 조합해 가장 싼 금액을 낸다.
   // (예: 1개=1,000원 규칙에서 3개 → 3,000원 / 크롬 3개 → 2개 12,000 + 1개 7,000 = 19,000원)
@@ -267,16 +237,25 @@ export default function Builder({ user }) {
   // 관리 화면에서 ▲▼로 바꾼 순서를 견적 화면에도 그대로 쓴다.
   // 분류는 관리 화면의 두 표에서 정한 소속(저장된 값)을 먼저 따르고,
   // 소속이 없는 예전 항목만 이름 키워드로 나뉜다.
-  const orderedBaseMenus = useMemo(() => applyOrder(baseMenus, "base"), [baseMenus]);
+  const orderedBaseMenus = useMemo(() => {
+    void prefsVersion; // 계정에서 받은 순서를 반영하려면 다시 계산한다
+    return applyOrder(baseMenus, "base");
+  }, [baseMenus, prefsVersion]);
   const orderedAddons = useMemo(
     () => applyOrder(addonMenus.filter((m) => !isCareAddon(m)), "addon"),
-    [addonMenus]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [addonMenus, prefsVersion]
   );
   const orderedCare = useMemo(
     () => applyOrder(addonMenus.filter((m) => isCareAddon(m)), "care"),
-    [addonMenus]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [addonMenus, prefsVersion]
   );
-  const orderedParts = useMemo(() => applyOrder(parts, "parts"), [parts]);
+  const orderedParts = useMemo(
+    () => applyOrder(parts, "parts"),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [parts, prefsVersion]
+  );
 
   const shownBaseMenus = useMemo(
     () => orderedBaseMenus.filter((m) => matchName(m.name, baseSearch)),
@@ -296,7 +275,11 @@ export default function Builder({ user }) {
   );
 
   // 대분류 → 중분류로 묶은 파츠. 대분류 순서는 관리 화면에서 바꾼 순서를 따른다.
-  const partGroups = useMemo(() => groupParts(orderedParts), [orderedParts]);
+  const partGroups = useMemo(
+    () => groupParts(orderedParts),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [orderedParts, prefsVersion]
+  );
   const activeGroup = partGroups.find((g) => g.major === partMajor) ?? null;
   const activeMinorGroup = activeGroup
     ? activeGroup.minors.find((m) => m.minor === partMinor) ?? activeGroup.minors[0]
@@ -340,10 +323,10 @@ export default function Builder({ user }) {
   // 선택한 기본메뉴의 세부 옵션 (그라데이션 농도, 자석젤 손톱 가리기 등)
   const baseOptions = useMemo(
     () => {
-      void optionsTick; // 계정에서 옵션을 받아오면 다시 계산한다
+      void prefsVersion; // 계정에서 옵션을 받아오면 다시 계산한다
       return baseMenu ? getBaseMenuOptions(baseMenu.name) : [];
     },
-    [baseMenu, optionsTick]
+    [baseMenu, prefsVersion]
   );
   const chosenOptions = baseOptions.filter((o) => selectedOptions.includes(o.id));
 
@@ -384,7 +367,7 @@ export default function Builder({ user }) {
   const overDiscounted = rawTotal < 0;
   const hasMissingTier = selectedParts.some((p) => p.price == null);
 
-  // 적용 중인 이달아가격할인 쿠폰. 금액을 직접 고치면 쿠폰 적용은 풀린다.
+  // 적용 중인 쿠폰. 정액 할인 금액은 쿠폰 금액을 그대로 따른다.
   const appliedCoupon = coupons.find((c) => c.id === appliedCouponId) ?? null;
   const flatLabel = appliedCoupon ? appliedCoupon.label : "정액 할인";
   const discountLabels = [];
@@ -398,52 +381,34 @@ export default function Builder({ user }) {
     setAppliedCouponId("");
   }
 
-  // 쿠폰 발급: 금액을 받아 칩으로 남기고 바로 이 견적에 적용한다.
-  function issueIdalaCoupon() {
+  // 쿠폰 발급: 이름과 금액을 받아 칩으로 남기고 바로 이 견적에 적용한다.
+  // 이름을 비우면 ‘할인 쿠폰’으로 발급된다.
+  function issueCoupon() {
     const amount = Math.round(parsePrice(couponAmount));
     if (amount <= 0) {
-      alert("이달아가격할인 쿠폰 금액을 입력하세요. (예: 10000)");
+      alert("발급할 쿠폰 금액을 입력하세요. (예: 230)");
       return;
     }
-    const coupon = { id: crypto.randomUUID(), label: IDALA_COUPON_LABEL, amount };
-    const next = [coupon, ...coupons];
-    setCoupons(next);
-    writeIdalaCoupons(next);
+    const coupon = makeCoupon({ label: couponName, amount });
+    if (!coupon) return;
+    setCoupons(writeCoupons([coupon, ...coupons]));
     setAppliedCouponId(coupon.id);
-    setFlatDiscount(String(amount));
+    setFlatDiscount(String(coupon.amount));
+    setCouponName("");
     setCouponAmount("");
   }
 
-  function applyIdalaCoupon(coupon) {
+  function applyCoupon(coupon) {
     setAppliedCouponId(coupon.id);
     setFlatDiscount(String(coupon.amount));
   }
 
-  function removeIdalaCoupon(coupon) {
-    const next = coupons.filter((c) => c.id !== coupon.id);
-    setCoupons(next);
-    writeIdalaCoupons(next);
+  function removeCoupon(coupon) {
+    setCoupons(writeCoupons(coupons.filter((c) => c.id !== coupon.id)));
     if (appliedCouponId === coupon.id) {
       setAppliedCouponId("");
       setFlatDiscount("0");
     }
-  }
-
-  // 최종 금액을 목표 이달아가(예: 69,000원)에 딱 맞게 만드는 정액 할인을 계산한다.
-  function matchIdalaTarget() {
-    const target = Math.round(parsePrice(targetAmount));
-    if (target <= 0) {
-      alert("맞출 목표 금액을 입력하세요. (예: 69000)");
-      return;
-    }
-    const beforeFlat = subtotal - percentAmount;
-    const needed = Math.round(beforeFlat - target);
-    if (needed < 0) {
-      alert(`목표 금액이 할인 전 금액(${won(beforeFlat)})보다 커서 맞출 수 없어요.`);
-      return;
-    }
-    setAppliedCouponId("");
-    setFlatDiscount(String(needed));
   }
 
   function resetForm() {
@@ -454,8 +419,8 @@ export default function Builder({ user }) {
     setSelectedDiscount("none");
     setFlatDiscount("0");
     setAppliedCouponId("");
+    setCouponName("");
     setCouponAmount("");
-    setTargetAmount("");
     setCopied(false);
   }
 
@@ -636,17 +601,6 @@ export default function Builder({ user }) {
             </div>
           </div>
         )}
-
-        {baseMenu && baseOptions.length === 0 && (
-          <div className="base-options">
-            <div className="subhead">세부 옵션 · {baseMenu.name}</div>
-            <div className="hint">
-              이 메뉴에는 아직 세부 옵션이 없어요. <b>가격표 관리 → 기본/추가메뉴</b>에서
-              이 메뉴의 <b>옵션 (0)</b> 버튼을 눌러 ‘연하게 / 보통 / 진하게’처럼 추가하면
-              여기에 칩으로 펼쳐지고, 옵션마다 추가금도 넣을 수 있어요.
-            </div>
-          </div>
-        )}
       </div>
 
       <div className="panel">
@@ -813,70 +767,50 @@ export default function Builder({ user }) {
               {f.label}
             </span>
           ))}
-          <input
-            className="input sm r"
-            type="text"
-            inputMode="numeric"
-            placeholder="직접 입력"
-            value={flatDiscount}
-            onChange={(e) => { clearCoupon(); setFlatDiscount(e.target.value); }}
-            style={{ width: 120 }}
-          />
         </div>
 
-        <div className="subhead">이달아가격할인 쿠폰</div>
+        <div className="subhead">쿠폰 발급</div>
         <div className="chip-row">
+          <input
+            className="input sm"
+            type="text"
+            placeholder="쿠폰 이름 (예: 뒷자리 할인)"
+            value={couponName}
+            maxLength={24}
+            onChange={(e) => setCouponName(e.target.value)}
+            onKeyDown={(e) => onEnter(e, issueCoupon)}
+            style={{ width: 180 }}
+          />
           <input
             className="input sm r"
             type="text"
             inputMode="numeric"
-            placeholder="할인 금액 (예: 10000)"
+            placeholder="금액 (예: 230)"
             value={couponAmount}
             onChange={(e) => setCouponAmount(e.target.value)}
-            onKeyDown={(e) => onEnter(e, issueIdalaCoupon)}
-            style={{ width: 180 }}
+            onKeyDown={(e) => onEnter(e, issueCoupon)}
+            style={{ width: 120 }}
           />
-          <button className="btn sm primary" onClick={issueIdalaCoupon}>
-            이달아가격할인 쿠폰 발급
-          </button>
+          <button className="btn sm primary" onClick={issueCoupon}>발급</button>
         </div>
         {coupons.length > 0 ? (
           <div className="chip-row" style={{ marginTop: 8 }}>
             {coupons.map((c) => (
               <span key={c.id} className={`chip ${appliedCouponId === c.id ? "on" : ""}`}>
-                <span onClick={() => applyIdalaCoupon(c)}>
+                <span onClick={() => applyCoupon(c)}>
                   {c.label} · {won(c.amount)}
                 </span>
                 <button type="button" className="x"
-                  onClick={() => removeIdalaCoupon(c)} aria-label="쿠폰 삭제">×</button>
+                  onClick={() => removeCoupon(c)} aria-label={`${c.label} 쿠폰 삭제`}>×</button>
               </span>
             ))}
           </div>
         ) : (
           <div className="hint" style={{ marginTop: 6 }}>
-            금액을 넣고 발급을 누르면 바로 이 견적에 적용되고, 칩은 새로고침해도 남아 있어요.
+            이름과 금액을 적어 발급을 누르면 바로 이 견적에 적용되고,
+            칩은 계정에 남아 폰에서도 그대로 꺼내 쓸 수 있어요.
           </div>
         )}
-
-        <div className="subhead">목표 이달아가로 맞추기</div>
-        <div className="chip-row">
-          <input
-            className="input sm r"
-            type="text"
-            inputMode="numeric"
-            placeholder="목표 금액 (예: 69000)"
-            value={targetAmount}
-            onChange={(e) => setTargetAmount(e.target.value)}
-            onKeyDown={(e) => onEnter(e, matchIdalaTarget)}
-            style={{ width: 180 }}
-          />
-          <button className="btn sm" onClick={matchIdalaTarget}>
-            목표 이달아가로 맞추기
-          </button>
-        </div>
-        <div className="hint" style={{ marginTop: 6 }}>
-          할인 전 금액에서 목표 금액만큼 남도록 정액 할인을 자동으로 계산해요.
-        </div>
       </div>
 
       <div className="panel">

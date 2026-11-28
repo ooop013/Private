@@ -9,24 +9,29 @@
 //      같은 이름을 `room9_addon_group_name_v1`에 { [name]: "addon" | "care" }로도 남긴다.
 //   3) 저장된 값이 없는 기존 항목만 이름 키워드로 판별한다(예전에 등록된 항목 호환).
 
+import { markPrefsChanged } from "./quotePrefs.js";
+
 const CARE_KEYWORDS = ["하드젤", "리페어", "오버레이", "랩핑", "보수", "딥케어", "내성", "각질", "케어"];
 
 export const ADDON_GROUP_KEY = "room9_addon_group_v1";
 export const ADDON_GROUP_NAME_KEY = "room9_addon_group_name_v1";
 export const ADDON_GROUPS = ["addon", "care"];
 
-// 화면을 그릴 때마다 localStorage를 읽지 않도록 한 번 읽은 값을 들고 있는다.
-// 저장할 때 캐시도 같이 고쳐서, 저장 직후 다시 그려도 바로 반영된다.
+// 화면을 그릴 때마다 localStorage를 다시 파싱하지 않도록 한 번 읽은 값을 들고 있는다.
+// 다른 기기(계정)에서 받은 값이 들어오면 저장된 문자열이 달라지므로 그때 다시 읽는다.
 let groupCache = null;
+let groupCacheRaw = null;
 
 export function readAddonGroups() {
-  if (groupCache) return groupCache;
   try {
     const raw = localStorage.getItem(ADDON_GROUP_KEY);
+    if (groupCache && raw === groupCacheRaw) return groupCache;
     const parsed = raw ? JSON.parse(raw) : null;
     groupCache = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    groupCacheRaw = raw;
   } catch {
     groupCache = {};
+    groupCacheRaw = null;
   }
   return groupCache;
 }
@@ -34,7 +39,10 @@ export function readAddonGroups() {
 export function writeAddonGroups(map) {
   groupCache = map;
   try {
-    localStorage.setItem(ADDON_GROUP_KEY, JSON.stringify(map));
+    const raw = JSON.stringify(map);
+    localStorage.setItem(ADDON_GROUP_KEY, raw);
+    groupCacheRaw = raw;
+    markPrefsChanged("addonGroups");
     return true;
   } catch {
     return false;
@@ -42,15 +50,18 @@ export function writeAddonGroups(map) {
 }
 
 let nameCache = null;
+let nameCacheRaw = null;
 
 export function readAddonGroupNames() {
-  if (nameCache) return nameCache;
   try {
     const raw = localStorage.getItem(ADDON_GROUP_NAME_KEY);
+    if (nameCache && raw === nameCacheRaw) return nameCache;
     const parsed = raw ? JSON.parse(raw) : null;
     nameCache = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    nameCacheRaw = raw;
   } catch {
     nameCache = {};
+    nameCacheRaw = null;
   }
   return nameCache;
 }
@@ -58,7 +69,10 @@ export function readAddonGroupNames() {
 export function writeAddonGroupNames(map) {
   nameCache = map;
   try {
-    localStorage.setItem(ADDON_GROUP_NAME_KEY, JSON.stringify(map));
+    const raw = JSON.stringify(map);
+    localStorage.setItem(ADDON_GROUP_NAME_KEY, raw);
+    nameCacheRaw = raw;
+    markPrefsChanged("addonGroupNames");
     return true;
   } catch {
     return false;

@@ -2,6 +2,8 @@
 // sort_order 컬럼이 없는 DB를 건드리지 않도록 localStorage에 카테고리별 ID 배열로 둔다.
 // 견적 작성 화면도 같은 함수로 정렬해, 관리 화면 순서가 그대로 반영된다.
 
+import { markPrefsChanged } from "./quotePrefs.js";
+
 export const QUOTE_ORDER_KEY = "room9_quote_order_v1";
 
 export const ORDER_CATEGORIES = ["base", "addon", "care", "parts", "discounts", "partMajors"];
@@ -19,6 +21,8 @@ function readStore() {
 function writeStore(store) {
   try {
     localStorage.setItem(QUOTE_ORDER_KEY, JSON.stringify(store));
+    // 순서도 계정에 올려 폰·웹이 같은 순서로 보이게 한다.
+    markPrefsChanged("quoteOrder");
     return true;
   } catch {
     return false;

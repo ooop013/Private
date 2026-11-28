@@ -166,4 +166,23 @@ assert.equal(placeholderColor("크롬 스톤"), placeholderColor("크롬 스톤"
   assert.equal(model.total, 31500);
 }
 
+// 10) 자유 쿠폰(직접 지은 이름)도 영수증에 이름과 금액이 그대로 찍힌다
+{
+  const model = buildReceiptModel({
+    base: { name: "젤네일", price: 30000 },
+    discounts: [{ label: "뒷자리 할인", amount: 230 }],
+  });
+  assert.deepEqual(model.discounts, [{ label: "뒷자리 할인", amount: 230 }]);
+  assert.equal(model.discountTotal, 230);
+  assert.equal(model.total, 29770);
+
+  // 이름을 비우고 발급해도 ‘할인 쿠폰’으로 남는다
+  const noName = buildReceiptModel({
+    base: { name: "젤네일", price: 30000 },
+    discounts: [{ label: "  ", amount: 5000 }],
+  });
+  assert.equal(noName.discounts[0].label, "할인");
+  assert.equal(noName.total, 25000);
+}
+
 console.log("receipt.test.mjs 통과");

@@ -5,6 +5,8 @@
 // 프리셋 기본값(그라데이션·자석젤) 위에 저장된 값을 덮어쓰는 방식으로 병합한다.
 // 저장된 항목이 있으면 그 목록을 그대로 쓰기 때문에, 지운 옵션이 다시 살아나지 않는다.
 
+import { markPrefsChanged } from "./quotePrefs.js";
+
 export const BASE_MENU_OPTIONS_KEY = "room9_base_menu_options_v1";
 // 계정(Supabase user metadata)에 같은 목록을 올려 두는 칸 이름.
 // 폰·웹 어느 브라우저에서 열어도 같은 세부 옵션이 뜨도록 쓴다.
@@ -39,6 +41,8 @@ function readStore() {
 function writeStore(store) {
   try {
     localStorage.setItem(BASE_MENU_OPTIONS_KEY, JSON.stringify(store));
+    // 바뀐 시각을 찍어 계정으로도 올라가게 한다(폰·웹 공통).
+    markPrefsChanged("baseMenuOptions");
     return true;
   } catch {
     return false;

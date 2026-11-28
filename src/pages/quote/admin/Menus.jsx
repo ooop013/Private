@@ -9,7 +9,8 @@ import {
   newBaseMenuOption,
   parsePrice,
 } from "../baseMenuOptions";
-import { pushBaseMenuOptions, syncBaseMenuOptions } from "../baseMenuOptionsRemote";
+import { flushQuotePrefs } from "../quotePrefsRemote";
+import { useQuotePrefsSync } from "../useQuotePrefsSync";
 import { splitAddons, setAddonGroup, setAddonGroupByName, clearAddonGroup } from "../addonGroups";
 import { applyOrder, moveToIndex } from "../quoteOrder";
 import { resolveTargetIndex, useLongPressSort } from "../useLongPressSort";
@@ -215,7 +216,8 @@ export default function Menus({ user }) {
   const [addonMenus, setAddonMenus] = useState([]);
   const [optionMenu, setOptionMenu] = useState(null);
   const [optionRows, setOptionRows] = useState([]);
-  const [optionTick, setOptionTick] = useState(0);
+  // 계정과 맞춘 세부 옵션·분류·순서를 화면에 반영하기 위한 버전 숫자
+  const prefsVersion = useQuotePrefsSync();
   const [orderTick, setOrderTick] = useState(0);
 
   const load = useCallback(async () => {
@@ -234,15 +236,7 @@ export default function Menus({ user }) {
   }, [load]);
 
   // 계정에 올려 둔 세부 옵션을 이 브라우저로도 가져온다(옵션 개수 표시가 바로 맞도록).
-  useEffect(() => {
-    let alive = true;
-    syncBaseMenuOptions()
-      .then((r) => {
-        if (alive && r.changed) setOptionTick((n) => n + 1);
-      })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, []);
+  // — useQuotePrefsSync 훅이 화면 진입 시 맞춘다.
 
   function openOptions(menu) {
     setOptionMenu(menu);
@@ -271,8 +265,7 @@ export default function Menus({ user }) {
       return;
     }
     // 폰·웹 어느 기기에서 열어도 같은 옵션이 뜨도록 계정에도 올린다(실패해도 이 브라우저에는 저장됨).
-    pushBaseMenuOptions().catch(() => {});
-    setOptionTick((n) => n + 1);
+    flushQuotePrefs().catch(() => {});
     setOptionMenu(null);
     setOptionRows([]);
   }
@@ -294,7 +287,7 @@ export default function Menus({ user }) {
         orderCategory="base" onMoved={() => setOrderTick((n) => n + 1)}
         options={{
           countFor: (r) => {
-            void optionTick; // 옵션 저장 후 개수 표시를 다시 계산한다.
+            void prefsVersion; // 계정에서 옵션을 받아오면 개수 표시를 다시 계산한다.
             return getBaseMenuOptions(r.name).length;
           },
           onEdit: openOptions,
@@ -363,7 +356,7 @@ export default function Menus({ user }) {
             </button>
           </div>
           <div className="hint" style={{ marginTop: 12 }}>
-            세부 옵션은 이 브라우저에만 저장됩니다(DB 구조는 그대로). 같은 폰·같은 브라우저에서 견적을 낼 때 그대로 적용돼요.
+            세부 옵션은 계정에 함께 저장돼서 폰·웹 어느 기기에서 견적을 내도 같은 옵션이 떠요.
           </div>
           <div className="modal-actions">
             <button className="btn" onClick={() => setOptionMenu(null)}>취소</button>
