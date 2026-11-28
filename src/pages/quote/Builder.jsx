@@ -398,7 +398,13 @@ export default function Builder({ user }) {
     setCouponAmount("");
   }
 
+  // 쿠폰 칩: 누르면 이 견적에 적용하고, 적용 중인 칩을 다시 누르면 해제한다.
   function applyCoupon(coupon) {
+    if (appliedCouponId === coupon.id) {
+      setAppliedCouponId("");
+      setFlatDiscount("0");
+      return;
+    }
     setAppliedCouponId(coupon.id);
     setFlatDiscount(String(coupon.amount));
   }

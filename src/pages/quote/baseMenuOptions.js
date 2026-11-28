@@ -86,7 +86,7 @@ export function getBaseMenuOptions(menuName) {
   return presetOptionsFor(name);
 }
 
-// 읽기/쓰기 통로: 계정 동기화(baseMenuOptionsRemote.js)에서도 같은 저장소를 쓴다.
+// 읽기/쓰기 통로: 계정 동기화(quotePrefsRemote.js)에서도 같은 저장소를 쓴다.
 export function readOptionsStore() {
   return readStore();
 }

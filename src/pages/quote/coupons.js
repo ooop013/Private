@@ -92,7 +92,9 @@ export function readCoupons() {
       parsed = [];
     }
     const list = normalizeCoupons(parsed);
-    writeCoupons(list);
+    // 화면을 그리는 중에 알림이 돌지 않도록, 옮겨 담은 뒤에 변경을 알린다.
+    writeCoupons(list, { mark: false });
+    queueMicrotask(() => markPrefsChanged("coupons"));
     try {
       s.removeItem(LEGACY_COUPON_KEY);
     } catch {
@@ -104,13 +106,13 @@ export function readCoupons() {
   }
 }
 
-export function writeCoupons(list) {
+export function writeCoupons(list, { mark = true } = {}) {
   const s = storage();
   const next = normalizeCoupons(list);
   if (!s) return next;
   try {
     s.setItem(COUPON_KEY, JSON.stringify(next));
-    markPrefsChanged("coupons");
+    if (mark) markPrefsChanged("coupons");
   } catch {
     // 저장 공간이 없으면 이번 화면에서만 쓰도록 둔다.
   }
