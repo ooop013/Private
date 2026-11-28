@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { forcePullAllQuotePrefs, forcePushAllQuotePrefs } from "./quotePrefsRemote.js";
+import { forcePullAllQuotePrefs, forcePushAllQuotePrefs, syncQuotePrefs } from "./quotePrefsRemote.js";
 import { useQuoteSyncStatus } from "./useQuotePrefsSync.js";
 
 // 견적 화면·가격표 관리 화면 위에 한 줄로 붙는 ‘기기 설정 동기화’ 상태 줄.
@@ -36,6 +36,11 @@ export default function SyncBar() {
   const status = useQuoteSyncStatus();
   const [busy, setBusy] = useState(""); // "" | "push" | "pull"
   const [note, setNote] = useState(null); // { ok, text }
+
+  // 견적 화면에 들어오면 계정 값과 한 번 맞춰 본다(상태 줄·버튼이 항상 실제 값과 맞도록).
+  useEffect(() => {
+    syncQuotePrefs().catch(() => {});
+  }, []);
 
   // 결과 안내는 잠깐만 보여 주고 지운다(줄이 계속 길어지지 않게).
   useEffect(() => {
