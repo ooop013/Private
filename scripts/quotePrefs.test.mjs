@@ -29,6 +29,8 @@ const {
   readRemoteKeys,
   mergePrefData,
   diffPrefs,
+  buildForcePushPlan,
+  buildForcePullPlan,
   jsonEqual,
   stableStringify,
 } = await import("../src/pages/quote/quotePrefs.js");
@@ -187,6 +189,57 @@ test("맞추기: 시각이 같은데 값이 다르면(예전 값) 세부 옵션�
   const merged = plan.push[0].data;
   assert.deepEqual(Object.keys(merged).sort(), ["원컬러", "케어연장"]);
   assert.deepEqual(plan.apply[0].data, merged);
+});
+
+test("강제 올리기: 이 기기의 모든 값을 계정 값보다 확실히 새 시각으로 만든다", () => {
+  memory.clear();
+  writePref("partCategories", { p1: { major: "스톤", minor: "스와" } }, { mark: false });
+  setStamp("partCategories", 0); // PC 웹에서 예전에 고쳐 둔 값(시각 없음)
+  writePref("partMajors", ["스톤", "큐빅"], { mark: false });
+  setStamp("partMajors", 300);
+  setStamp("coupons", 999); // 이 기기에 값이 없으면 올리지 않는다
+
+  const remote = {
+    partCategories: { at: 5000, data: { p1: { major: "스톤", minor: "스와" } } },
+  };
+  const plan = buildForcePushPlan(snapshotLocal(), remote, 1000);
+  assert.deepEqual(plan.map((x) => x.key).sort(), ["partCategories", "partMajors"]);
+  const categories = plan.find((x) => x.key === "partCategories");
+  assert.equal(categories.at, 6000, "계정 시각(5000)보다 1000 앞선다");
+  assert.deepEqual(categories.data, { p1: { major: "스톤", minor: "스와" } });
+  const majors = plan.find((x) => x.key === "partMajors");
+  assert.equal(majors.at, 1000, "계정 시각이 없으면 지금 시각");
+});
+
+test("강제 올리기: 올린 뒤에는 자동 맞추기가 계정 값을 다시 앞세우지 않는다", () => {
+  memory.clear();
+  writePref("partMajors", ["스톤"], { mark: false });
+  setStamp("partMajors", 0);
+  const remote = { partMajors: { at: 9000, data: ["옛날", "값"] } };
+  const plan = buildForcePushPlan(snapshotLocal(), remote, 1000);
+  assert.equal(plan[0].at, 10000);
+  // 실제 업로드처럼 이 기기 시각도 올린 뒤 계정 값을 맞춰 본다.
+  setStamp("partMajors", plan[0].at);
+  const after = { partMajors: { at: plan[0].at, data: plan[0].data } };
+  const next = diffPrefs(snapshotLocal(), after, 2000);
+  assert.deepEqual(next.apply, [], "계정 값이 이 기기 값을 덮어쓰지 않는다");
+  assert.deepEqual(next.push, [], "이미 같은 값이라 다시 올리지도 않는다");
+});
+
+test("강제 내려받기: 계정에 있는 모든 값을 목록으로 만든다(없거나 깨진 값은 건너뛴다)", () => {
+  const remote = {
+    partCategories: { at: 700, data: { p1: { major: "스톤", minor: "스와" } } },
+    partMajors: { at: 600, data: ["스톤", "큐빅"] },
+    coupons: { at: 500, data: { 모양: "깨짐" } }, // 배열 자리에 객체 → 버린다
+  };
+  const plan = buildForcePullPlan(remote);
+  assert.deepEqual(plan.map((x) => x.key).sort(), ["partCategories", "partMajors"]);
+  assert.deepEqual(plan.find((x) => x.key === "partMajors"), {
+    key: "partMajors",
+    data: ["스톤", "큐빅"],
+    at: 600,
+  });
+  assert.deepEqual(buildForcePullPlan(null), []);
 });
 
 test("비교 도구: 키 순서가 달라도 같은 값으로 본다", () => {

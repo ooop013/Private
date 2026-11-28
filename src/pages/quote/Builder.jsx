@@ -8,6 +8,7 @@ import { getPartCategory, groupParts } from "./partCategories";
 import { isAddonQtyEnabled, readAddonQtyPrefs } from "./addonQtyPrefs";
 import { readCoupons, writeCoupons, makeCoupon } from "./coupons";
 import { useQuotePrefsSync } from "./useQuotePrefsSync";
+import { flushQuotePrefs } from "./quotePrefsRemote";
 import { buildReceiptModel } from "./receipt";
 import { createReceiptPng } from "./receiptCanvas";
 import ReceiptModal from "./ReceiptModal";
@@ -286,6 +287,27 @@ export default function Builder({ user }) {
     : null;
   const partSearchKey = partSearch.trim();
 
+  // 계정에서 받은 파츠 분류(partCategories·partMajors)로 목록이 바뀌면,
+  // 골라 둔 대분류·중분류가 사라졌을 수 있다. 그때는 접어 두고
+  // 중분류는 유효한 값(첫 번째)으로 정리해, 빈 화면을 보여 주지 않는다.
+  useEffect(() => {
+    if (!partMajor) {
+      // 대분류가 없으면 중분류도 남겨 두지 않는다.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (partMinor) setPartMinor("");
+      return;
+    }
+    const group = partGroups.find((g) => g.major === partMajor);
+    if (!group) {
+      setPartMajor("");
+      setPartMinor("");
+      return;
+    }
+    if (group.minors.length > 0 && !group.minors.some((m) => m.minor === partMinor)) {
+      setPartMinor(group.minors[0].minor);
+    }
+  }, [partGroups, partMajor, partMinor]);
+
   // 대분류를 누르면 펼치고, 같은 대분류를 다시 누르면 접는다.
   function toggleMajor(major) {
     if (partMajor === major) {
@@ -396,6 +418,8 @@ export default function Builder({ user }) {
     setFlatDiscount(String(coupon.amount));
     setCouponName("");
     setCouponAmount("");
+    // 발급한 쿠폰은 폰에서도 꺼내 쓸 수 있게 계정에 바로 올린다.
+    flushQuotePrefs().catch(() => {});
   }
 
   // 쿠폰 칩: 누르면 이 견적에 적용하고, 적용 중인 칩을 다시 누르면 해제한다.
@@ -415,6 +439,7 @@ export default function Builder({ user }) {
       setAppliedCouponId("");
       setFlatDiscount("0");
     }
+    flushQuotePrefs().catch(() => {});
   }
 
   function resetForm() {

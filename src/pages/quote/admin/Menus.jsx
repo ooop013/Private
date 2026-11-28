@@ -36,6 +36,8 @@ function MenuTable({ title, hint, table, list, userId, onChange, options, orderC
   function toggleQty(r) {
     setAddonQtyEnabled(r.id, !isAddonQtyEnabled(r.id, r.name, qtyPrefs));
     setQtyPrefs(readAddonQtyPrefs());
+    // 수량 ON/OFF도 폰·웹이 같이 쓰도록 바로 올린다.
+    flushQuotePrefs().catch(() => {});
   }
 
   // 꾹 눌러 끌어 순서 이동 (표 행 기준 세로)
@@ -53,6 +55,8 @@ function MenuTable({ title, hint, table, list, userId, onChange, options, orderC
       moveToIndex(current, orderCategory, fromId, target);
       onMoved?.();
     },
+    // 끌기를 마치면 바뀐 순서를 계정에 바로 올린다.
+    onEnd: () => flushQuotePrefs().catch(() => {}),
   });
 
   // 방금 추가한 행의 id를 찾는다(insert 응답이 비어도 이름으로 한 번 더 찾는다).
@@ -94,6 +98,7 @@ function MenuTable({ title, hint, table, list, userId, onChange, options, orderC
     setNewName("");
     onChange();
     onMoved?.();
+    flushQuotePrefs().catch(() => {});
   }
   async function rename(r) {
     const name = prompt("이름 수정", r.name)?.trim();
@@ -102,6 +107,7 @@ function MenuTable({ title, hint, table, list, userId, onChange, options, orderC
     // 기본메뉴 이름을 바꾸면 저장해 둔 세부 옵션도 새 이름으로 따라간다.
     if (options) renameBaseMenuOptions(r.name, name);
     onChange();
+    flushQuotePrefs().catch(() => {});
   }
   async function updatePrice(r, value) {
     const price = Number(value);
@@ -114,6 +120,7 @@ function MenuTable({ title, hint, table, list, userId, onChange, options, orderC
     await supabase.from(table).delete().eq("id", r.id);
     if (group) clearAddonGroup(r.id, r.name);
     onChange();
+    flushQuotePrefs().catch(() => {});
   }
   // 반대쪽 표로 옮긴다(이름이 키워드와 맞지 않아도 표를 따라간다).
   function moveGroup(r) {
@@ -124,6 +131,7 @@ function MenuTable({ title, hint, table, list, userId, onChange, options, orderC
     }
     onChange();
     onMoved?.();
+    flushQuotePrefs().catch(() => {});
   }
 
   return (

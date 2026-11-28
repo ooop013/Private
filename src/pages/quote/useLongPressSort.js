@@ -8,7 +8,7 @@
 // - 항목에는 `data-sort-id`만 달면 되고, 컨테이너에 반환값(containerProps)을 펼친다.
 //
 // 사용:
-//   const sort = useLongPressSort({ onMove: (fromId, toId) => move(...) });
+//   const sort = useLongPressSort({ onMove: (fromId, toId) => move(...), onEnd: () => save() });
 //   <tbody {...sort.containerProps}> <tr data-sort-id={r.id} className={sort.dragId === r.id ? "is-dragging" : ""}>
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -40,9 +40,10 @@ export function resolveTargetIndex(fromIndex, hoverIndex, after) {
   return raw - 1; // 자기 자신을 뺀 뒤의 자리
 }
 
-export function useLongPressSort({ onMove, axis = "y", holdMs = HOLD_MS, tolerance = MOVE_TOLERANCE, disabled = false }) {
+export function useLongPressSort({ onMove, onEnd, axis = "y", holdMs = HOLD_MS, tolerance = MOVE_TOLERANCE, disabled = false }) {
   const [dragId, setDragId] = useState(null);
   const onMoveRef = useRef(onMove);
+  const onEndRef = useRef(onEnd);
   const stateRef = useRef(null);
   const suppressClickRef = useRef(false);
   const timerRef = useRef(null);
@@ -51,6 +52,10 @@ export function useLongPressSort({ onMove, axis = "y", holdMs = HOLD_MS, toleran
   useEffect(() => {
     onMoveRef.current = onMove;
   }, [onMove]);
+
+  useEffect(() => {
+    onEndRef.current = onEnd;
+  }, [onEnd]);
 
   const clearTimer = useCallback(() => {
     if (timerRef.current) {
@@ -143,6 +148,12 @@ export function useLongPressSort({ onMove, axis = "y", holdMs = HOLD_MS, toleran
           window.setTimeout(() => {
             suppressClickRef.current = false;
           }, 60);
+          // 끌어서 순서를 바꿨으면 다 놓은 순간을 알린다(저장·계정 업로드에 쓴다).
+          try {
+            onEndRef.current?.();
+          } catch {
+            // 정리 콜백 하나가 실패해도 드래그 종료 처리는 그대로 둔다.
+          }
         }
       };
 

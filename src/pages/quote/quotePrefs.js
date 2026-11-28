@@ -277,6 +277,37 @@ export function mergePrefData(key, local, remote) {
   return remote;
 }
 
+// ── 강제 올리기 / 강제 내려받기 ─────────────────────────────
+// 자동 맞추기(diffPrefs)가 시각 때문에 밀려나는 경우에도, 사용자가 직접 고른 쪽을
+// 확정할 수 있게 하는 계산. 실제 저장·업로드는 quotePrefsRemote.js가 한다.
+
+// 이 기기 → 계정: 이 기기에 있는 모든 값을 계정 값보다 확실히 새 시각으로 만든다.
+// (PC 웹에서 이미 고쳐 둔 값을 계정 기준으로 확정할 때 쓴다. at = 0으로 남아 있던
+//  예전 값도 이때 확실히 앞서므로 폰이 예전 값을 다시 올려도 밀리지 않는다.)
+export function buildForcePushPlan(local, remote = {}, now = Date.now()) {
+  const items = [];
+  for (const key of PREF_KEY_LIST) {
+    const l = local?.[key];
+    if (!l || !l.exists) continue;
+    if (!shapeOk(key, l.data)) continue;
+    const remoteAt = Math.max(0, Math.round(Number(remote?.[key]?.at) || 0));
+    items.push({ key, data: l.data, at: Math.max(remoteAt + 1000, Math.round(Number(now) || 0)) });
+  }
+  return items;
+}
+
+// 계정 → 이 기기: 계정에 있는 모든 값을 그대로 내려받을 값 목록으로 만든다.
+// 계정에 없는 값은 이 기기 값을 그대로 둔다(지우지 않는다).
+export function buildForcePullPlan(remote = {}) {
+  const items = [];
+  for (const key of PREF_KEY_LIST) {
+    const r = remote?.[key];
+    if (!r || !shapeOk(key, r.data)) continue;
+    items.push({ key, data: r.data, at: Math.max(0, Math.round(Number(r.at) || 0)) });
+  }
+  return items;
+}
+
 // 이 기기 값과 계정 값을 맞추는 계산. 실제 저장은 부르는 쪽(quotePrefsRemote)이 한다.
 //   apply : 계정 → 이 기기로 가져올 값  [{ key, data, at }]
 //   push  : 이 기기 → 계정으로 올릴 값    [{ key, data, at }]

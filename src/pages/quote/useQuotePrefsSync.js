@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { subscribePrefs } from "./quotePrefs.js";
-import { syncQuotePrefs } from "./quotePrefsRemote.js";
+import { getSyncStatus, subscribeSyncStatus, syncQuotePrefs } from "./quotePrefsRemote.js";
 
 // 견적·관리 화면이 공통으로 쓰는 ‘기기 설정 동기화’ 훅.
 //
@@ -38,4 +38,9 @@ export function useQuotePrefsSync() {
   }, []);
 
   return version;
+}
+
+// 지금 계정과 맞추고 있는지·마지막으로 맞춘 때·실패 사유를 화면에 그대로 쓰는 훅.
+export function useQuoteSyncStatus() {
+  return useSyncExternalStore(subscribeSyncStatus, getSyncStatus, getSyncStatus);
 }

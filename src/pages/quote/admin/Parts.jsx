@@ -5,6 +5,7 @@ import { applyOrder, moveToIndex, moveVisibleToIndex } from "../quoteOrder";
 import { compressPartImage } from "../partImage";
 import { resolveTargetIndex, useLongPressSort } from "../useLongPressSort";
 import { useQuotePrefsSync } from "../useQuotePrefsSync";
+import { flushQuotePrefs } from "../quotePrefsRemote";
 import {
   FALLBACK_MAJOR,
   PART_MAJOR_ORDER_CATEGORY,
@@ -20,6 +21,11 @@ import {
 } from "../partCategories";
 
 const EMPTY = { name: "", rule_id: "", file: null, major: "", minor: "" };
+
+// 분류·순서를 저장한 직후 계정에도 바로 올린다(디바운스 500ms를 기다리다 화면을 떠나도 빠지지 않게).
+function pushPrefsNow() {
+  flushQuotePrefs().catch(() => {});
+}
 
 export default function Parts({ user }) {
   const [parts, setParts] = useState([]);
@@ -107,6 +113,8 @@ export default function Parts({ user }) {
       }
       setOrderTick((n) => n + 1);
     },
+    // 드래그가 끝나면 바뀐 순서를 계정에 바로 올린다.
+    onEnd: pushPrefsNow,
   });
 
   // 대분류 칩 자체도 꾹 눌러 끌어 순서를 바꾼다 (가로).
@@ -127,6 +135,8 @@ export default function Parts({ user }) {
       moveToIndex(items, PART_MAJOR_ORDER_CATEGORY, fromId, target);
       setOrderTick((n) => n + 1);
     },
+    // 대분류 순서도 끌기를 마치면 계정에 바로 올린다.
+    onEnd: pushPrefsNow,
   });
 
   const setForm = (patch) => setModal((m) => ({ ...m, form: { ...m.form, ...patch } }));
@@ -146,6 +156,7 @@ export default function Parts({ user }) {
     setMajorFilter(next);
     load();
     setOrderTick((n) => n + 1);
+    pushPrefsNow();
   }
 
   // 파츠가 없어도 바로 쓸 수 있는 새 대분류를 목록에 넣는다.
@@ -161,6 +172,7 @@ export default function Parts({ user }) {
     if (!addPartMajor(name)) return alert("대분류를 추가하지 못했어요. 다시 시도해 주세요.");
     setMajorFilter(name);
     setOrderTick((n) => n + 1);
+    pushPrefsNow();
   }
 
   const majorIndex = majorFilter ? majors.indexOf(majorFilter) : -1;
@@ -173,6 +185,7 @@ export default function Parts({ user }) {
     const items = majors.map((m) => ({ id: m }));
     moveToIndex(items, PART_MAJOR_ORDER_CATEGORY, majorFilter, to);
     setOrderTick((n) => n + 1);
+    pushPrefsNow();
   }
 
   // 대분류 삭제: 파츠가 있으면 옮길 대분류를 골라 안전하게 옮긴 뒤 지운다.
@@ -187,6 +200,7 @@ export default function Parts({ user }) {
       removePartMajor(majorFilter, parts, target);
       setMajorFilter("");
       setOrderTick((n) => n + 1);
+      pushPrefsNow();
       return;
     }
     setDelMajor({ name: majorFilter, count, target });
@@ -200,6 +214,7 @@ export default function Parts({ user }) {
     setDelMajor(null);
     setMajorFilter("");
     setOrderTick((n) => n + 1);
+    pushPrefsNow();
   }
 
   function openNew() {
@@ -274,6 +289,7 @@ export default function Parts({ user }) {
       setModal(null);
       load();
       setOrderTick((n) => n + 1);
+      pushPrefsNow();
     } catch (e) {
       alert(e.message);
     } finally {
@@ -287,6 +303,7 @@ export default function Parts({ user }) {
     clearPartCategory(p.id);
     load();
     setOrderTick((n) => n + 1);
+    pushPrefsNow();
   }
 
   async function changeRule(p, ruleId) {
