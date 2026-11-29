@@ -63,8 +63,10 @@ function hashString(str) {
 }
 
 // 파츠 사진이 없을 때 넣을 두 글자(예: ‘크롬 스톤’ → ‘크스’, ‘하트’ → ‘하트’)
+// 등급이 붙은 이름(‘엠보 (베이직)’)은 괄호 앞 파츠 이름에서 두 글자를 고른다.
 export function partInitials(name) {
-  const words = String(name ?? "").trim().split(/\s+/).filter(Boolean);
+  const base = String(name ?? "").replace(/\([^)]*\)/g, " ").trim();
+  const words = base.split(/\s+/).filter(Boolean);
   if (!words.length) return "✦";
   if (words.length >= 2) return `${words[0][0]}${words[1][0]}`;
   return words[0].slice(0, 2);

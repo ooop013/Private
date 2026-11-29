@@ -1507,3 +1507,100 @@ body.is-sorting .part-admin-card { cursor: grabbing; }
 @media (max-width: 380px) {
   .sync-bar .sync-btns .btn.sm { font-size: 10px; }
 }
+
+/* ============================================================
+   등급형 가격규칙 (베이직 · 스탠다드 · 프리미엄 …)
+   규칙마다 등급명·금액·손님 안내 메모를 적고,
+   견적에서는 등급별로 수량을 따로 담는다.
+   ============================================================ */
+
+/* ── 견적 만들기: 등급 선택형 파츠 카드 ─────────────── */
+.part-row.grade-part { display: block; padding: 7px 8px 8px; }
+.grade-part-head {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+.grade-part-head .part-row-amt { min-width: 0; white-space: nowrap; }
+.grade-part-head .part-row-amt.idle { color: var(--ink-soft); font-weight: 400; font-size: 10.5px; }
+.grade-rows { display: flex; flex-direction: column; gap: 5px; margin-top: 7px; }
+.grade-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 5px 7px;
+  border: 1.5px dashed #cfc3a9;
+  background: var(--paper-2);
+}
+.grade-row.on { border-style: solid; border-color: var(--accent); background: #fffaf3; }
+.grade-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 7px; min-width: 0; }
+.grade-label { font-weight: 700; font-size: 12px; }
+.grade-price { font-family: var(--font-num); font-size: 11px; color: var(--accent); }
+.grade-memo {
+  flex: 1 1 100%;
+  min-width: 0;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+.grade-side { display: flex; align-items: center; gap: 7px; }
+.grade-row .qty-stepper { gap: 4px; }
+.grade-row .qty-stepper button { width: 26px; height: 26px; }
+.grade-row .qty-stepper span { min-width: 14px; text-align: center; }
+.grade-amt {
+  min-width: 50px;
+  text-align: right;
+  font-family: var(--font-num);
+  font-weight: 700;
+  font-size: 11.5px;
+  color: var(--accent);
+}
+.tray-grade { display: block; font-size: 9px; line-height: 1.2; color: var(--accent); }
+
+/* ── 가격표 관리: 규칙 카드의 등급 설정 ───────────────── */
+.rule-grades { margin-top: 12px; padding-top: 10px; border-top: 2px dashed #c3b79f; }
+.rule-grades .subhead { margin: 0 0 6px; line-height: 1.5; }
+.grade-table td.cell-name { width: 20%; }
+.grade-table td.cell-memo { width: 44%; }
+.grade-table td.cell-name .input.sm { width: 100%; min-width: 90px; }
+.grade-table td.cell-amount .input.sm { width: 104px; }
+.grade-table td.cell-memo .input.sm { width: 100%; min-width: 120px; }
+.grade-table td.cell-actions .btn.sm { padding: 2px 7px; }
+.grade-add { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.grade-add .input.sm { width: 108px; }
+.grade-add .input.sm.grow { flex: 1 1 180px; width: auto; min-width: 0; }
+
+@media (max-width: 620px) {
+  .grade-part-head .part-row-amt { font-size: 11px; }
+  .grade-row { padding: 5px 6px; gap: 4px 6px; }
+  .grade-row .qty-stepper button { width: 28px; height: 28px; }
+  .grade-amt { min-width: 44px; font-size: 11px; }
+  /* 관리 화면 등급 표: 등급명+금액 / 메모 / 버튼 순으로 세 줄에 나눠 놓는다 */
+  .table.stack.grade-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 96px;
+    gap: 6px;
+    align-items: center;
+  }
+  .table.stack.grade-table td { display: block; min-width: 0; }
+  .grade-table td.cell-name { grid-column: 1; width: auto; }
+  .grade-table td.cell-name .input.sm { width: 100%; min-width: 0; }
+  .grade-table td.cell-amount { grid-column: 2; }
+  .grade-table td.cell-amount .input.sm { width: 100%; }
+  .grade-table td.cell-memo { grid-column: 1 / -1; width: auto; }
+  .grade-table td.cell-memo .input.sm { width: 100%; min-width: 0; }
+  .grade-table td.cell-actions { grid-column: 1 / -1; display: flex; gap: 6px; justify-content: flex-end; }
+  .grade-add { display: grid; grid-template-columns: minmax(0, 1fr) 96px; gap: 6px; }
+  .grade-add .input.sm { width: 100%; }
+  .grade-add .input.sm.grow { grid-column: 1 / -1; }
+  .grade-add .btn.sm { grid-column: 1 / -1; min-height: 32px; }
+}
+
+@media (max-width: 380px) {
+  .grade-label { font-size: 11.5px; }
+  .grade-amt { min-width: 38px; font-size: 10.5px; }
+  .grade-part-head { grid-template-columns: 28px minmax(0, 1fr) auto; gap: 6px; }
+}

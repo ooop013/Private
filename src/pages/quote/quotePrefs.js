@@ -5,6 +5,7 @@
 //   파츠 박스 ON/OFF(partVisibility)
 //   표시 순서(quoteOrder) · 추가메뉴/추가 옵션 분류(addonGroups, addonGroupNames)
 //   수량 스테퍼 설정(addonQtyPrefs) · 발급한 쿠폰(coupons)
+//   등급형 가격규칙(ruleGrades: 규칙별 등급명·금액·손님 안내 메모)
 //
 // 폰과 PC가 서로 다른 값을 쓰던 문제를 없애려고 같은 값을 계정(user_metadata)에도 올린다.
 // 어느 쪽이 최신인지 알기 위해 값마다 ‘바뀐 시각(at)’을 함께 남기고, 나중에 바뀐 쪽이 이긴다.
@@ -27,6 +28,7 @@ export const PREF_KEYS = {
   addonGroupNames: "room9_addon_group_name_v1",
   addonQtyPrefs: "room9_addon_qty_enabled_v1",
   coupons: "room9_quote_coupons_v1",
+  ruleGrades: "room9_rule_grades_v1",
 };
 
 export const PREF_KEY_LIST = Object.keys(PREF_KEYS);
@@ -42,6 +44,7 @@ export const PREF_SHAPE = {
   addonGroupNames: "object",
   addonQtyPrefs: "object",
   coupons: "array",
+  ruleGrades: "object",
 };
 
 export function isPlainObject(value) {

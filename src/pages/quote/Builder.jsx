@@ -8,6 +8,14 @@ import { getPartCategory, groupParts } from "./partCategories";
 import { isPartOn, readPartVisibility } from "./partToggles";
 import { isAddonQtyEnabled, readAddonQtyPrefs } from "./addonQtyPrefs";
 import { readCoupons, writeCoupons, makeCoupon } from "./coupons";
+import {
+  gradeAmountTotal,
+  gradePrice,
+  gradeQtyTotal,
+  partLines,
+  readRuleGrades,
+  selectableGrades,
+} from "./ruleGrades";
 import { useQuotePrefsSync } from "./useQuotePrefsSync";
 import { flushQuotePrefs } from "./quotePrefsRemote";
 import { buildReceiptModel } from "./receipt";
@@ -34,7 +42,69 @@ function matchName(name, keyword) {
 }
 
 // 파츠 한 줄: 이름·단가와 − 수량 + 스테퍼를 바로 조작한다.
-function PartRow({ part, qty, price, unitPrice, onBump, categoryLabel }) {
+// 등급(grades)이 있는 파츠는 등급마다 한 줄씩 펼쳐, 등급별로 따로 수량을 담는다.
+function PartRow({
+  part,
+  qty,
+  price,
+  unitPrice,
+  onBump,
+  categoryLabel,
+  grades = [],
+  gradeQtys = {},
+  onGradeBump = () => {},
+}) {
+  if (grades.length > 0) {
+    const totalQty = gradeQtyTotal(gradeQtys);
+    const totalAmount = gradeAmountTotal(grades, gradeQtys);
+    return (
+      <div className={`part-row grade-part ${totalQty > 0 ? "selected" : ""}`}>
+        <div className="grade-part-head">
+          <div className="part-row-thumb">
+            {part.image_url
+              ? <img src={part.image_url} alt="" />
+              : <span aria-hidden="true">✦</span>}
+          </div>
+          <div className="part-row-body">
+            <div className="part-row-name">{part.name}</div>
+            <div className="part-row-meta">
+              {categoryLabel ? `${categoryLabel} · ` : ""}
+              등급 {grades.length}개 · 등급별로 담기
+            </div>
+          </div>
+          <div className={`part-row-amt ${totalQty > 0 ? "" : "idle"}`}>
+            {totalQty > 0 ? `${totalQty}개 · ${won(totalAmount)}` : `${grades.length}개 등급`}
+          </div>
+        </div>
+        <div className="grade-rows">
+          {grades.map((g) => {
+            const gQty = Math.max(0, Math.round(Number(gradeQtys[g.id]) || 0));
+            const unit = gradePrice(g.price);
+            return (
+              <div key={g.id} className={`grade-row ${gQty > 0 ? "on" : ""}`}>
+                <div className="grade-main">
+                  <span className="grade-label">{g.label}</span>
+                  <span className="grade-price">{won(unit)}</span>
+                  {g.memo ? <span className="grade-memo">{g.memo}</span> : null}
+                </div>
+                <div className="grade-side">
+                  <div className="qty-stepper">
+                    <button type="button" onClick={() => onGradeBump(g.id, -1)} disabled={gQty === 0}
+                      aria-label={`${g.label} 수량 줄이기`}>−</button>
+                    <span>{gQty}</span>
+                    <button type="button" onClick={() => onGradeBump(g.id, 1)}
+                      aria-label={`${g.label} 수량 늘리기`}>+</button>
+                  </div>
+                  <div className="grade-amt">{gQty > 0 ? won(unit * gQty) : ""}</div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
   const missing = qty > 0 && price == null;
   return (
     <div className={`part-row ${qty > 0 ? "selected" : ""}`}>
@@ -63,8 +133,10 @@ function PartRow({ part, qty, price, unitPrice, onBump, categoryLabel }) {
 }
 
 // 담은 파츠: 동그란 미니 아이콘 + 우상단 × 배지 + 아래 이름·수량
+// 등급으로 담은 줄은 이름 아래에 등급명을 작게 함께 보여 준다.
 function PartTrayItem({ part, onOpen, onRemove }) {
-  const initials = String(part.name ?? "").replace(/\s+/g, "").slice(0, 2) || "✦";
+  const initials =
+    String(part.baseName ?? part.name ?? "").replace(/\s+/g, "").slice(0, 2) || "✦";
   return (
     <div className="tray-item">
       <button type="button" className="tray-thumb" onClick={onOpen}
@@ -76,7 +148,8 @@ function PartTrayItem({ part, onOpen, onRemove }) {
       <button type="button" className="tray-remove" onClick={onRemove}
         aria-label={`${part.name} 빼기`}>×</button>
       <div className="tray-label">
-        <span className="tray-name" onClick={onOpen} title={part.name}>{part.name}</span>
+        <span className="tray-name" onClick={onOpen} title={part.name}>{part.baseName ?? part.name}</span>
+        {part.gradeLabel ? <span className="tray-grade">{part.gradeLabel}</span> : null}
         <b className="tray-qty">×{part.qty}</b>
       </div>
     </div>
@@ -124,6 +197,9 @@ export default function Builder({ user }) {
   const [selectedOptions, setSelectedOptions] = useState([]);
   const [addonQty, setAddonQty] = useState({}); // 추가메뉴·추가 옵션 공통 { id: 수량 }
   const [partQty, setPartQty] = useState({});
+  // 등급형 파츠의 등급별 수량: { [parts.id]: { [등급 id]: 수량 } }
+  // 한 파츠 안에서 베이직 1개 + 프리미엄 1개처럼 등급마다 따로 담는다.
+  const [gradeQty, setGradeQty] = useState({});
   const [selectedDiscount, setSelectedDiscount] = useState("none");
   const [flatDiscount, setFlatDiscount] = useState("0");
   const [coupons, setCoupons] = useState(readCoupons);
@@ -135,6 +211,14 @@ export default function Builder({ user }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const qtyPrefs = useMemo(() => readAddonQtyPrefs(), [prefsVersion]);
   const isQtyOn = (menu) => isAddonQtyEnabled(menu.id, menu.name, qtyPrefs);
+  // 규칙별 등급(베이직·스탠다드·프리미엄 …). 가격표 관리>가격규칙에서 원장이 적은 대로 쓴다.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const ruleGrades = useMemo(() => readRuleGrades(), [prefsVersion]);
+  // 이 파츠가 등급 선택형이면 고를 수 있는 등급 목록(이름 있는 등급만), 아니면 빈 배열.
+  const gradesOf = useCallback(
+    (part) => (part?.rule_id ? selectableGrades(part.rule_id, ruleGrades) : []),
+    [ruleGrades]
+  );
   const [baseSearch, setBaseSearch] = useState("");
   const [addonSearch, setAddonSearch] = useState("");
   const [careSearch, setCareSearch] = useState("");
@@ -216,6 +300,23 @@ export default function Builder({ user }) {
 
   function changeQty(partId, delta) {
     setPartQty((s) => ({ ...s, [partId]: Math.max(0, (s[partId] ?? 0) + delta) }));
+  }
+  // 등급 수량: 그 파츠의 그 등급만 늘리고 줄인다(다른 등급·다른 파츠는 그대로).
+  function changeGradeQty(partId, gradeId, delta) {
+    setGradeQty((s) => {
+      const picked = { ...(s[partId] ?? {}) };
+      const qty = Math.max(0, (picked[gradeId] ?? 0) + delta);
+      if (qty === 0) delete picked[gradeId];
+      else picked[gradeId] = qty;
+      const next = { ...s };
+      if (Object.keys(picked).length) next[partId] = picked;
+      else delete next[partId];
+      return next;
+    });
+  }
+  // 파츠 하나에 담긴 총 수량(등급이 있으면 모든 등급 합산, 없으면 기존 수량).
+  function partTotalQty(id) {
+    return (partQty[id] ?? 0) + gradeQtyTotal(gradeQty[id]);
   }
   // 칩을 누르면 1개로 켜지고, 켜진 상태에서 다시 누르면 해제된다.
   function toggleAddon(id) {
@@ -337,16 +438,20 @@ export default function Builder({ user }) {
   }
   const selectedInGroup = (group) =>
     group.minors.reduce(
-      (a, m) => a + m.parts.filter((p) => (partQty[p.id] ?? 0) > 0).length,
+      (a, m) => a + m.parts.filter((p) => partTotalQty(p.id) > 0).length,
       0
     );
 
+  // 담은 파츠 줄. 등급이 있는 파츠는 등급마다 한 줄(이름 ‘파츠명 (등급명)’)로 펼쳐진다.
   const selectedParts = useMemo(
-    () => orderedParts
-      .map((p) => ({ ...p, qty: partQty[p.id] ?? 0 }))
-      .filter((p) => p.qty > 0)
-      .map((p) => ({ ...p, price: tierPrice(p, p.qty) })),
-    [orderedParts, partQty, tierPrice]
+    () =>
+      partLines(orderedParts, {
+        gradesByRule: ruleGrades,
+        partQty,
+        gradeQty,
+        priceFor: (p, qty) => tierPrice(p, qty),
+      }),
+    [orderedParts, ruleGrades, partQty, gradeQty, tierPrice]
   );
 
   const baseMenu = baseMenus.find((m) => m.id === selectedBase);
@@ -456,6 +561,7 @@ export default function Builder({ user }) {
     setSelectedOptions([]);
     setAddonQty({});
     setPartQty({});
+    setGradeQty({});
     setSelectedDiscount("none");
     setFlatDiscount("0");
     setAppliedCouponId("");
@@ -676,10 +782,14 @@ export default function Builder({ user }) {
             <div className="part-tray">
               {selectedParts.map((p) => (
                 <PartTrayItem
-                  key={p.id}
+                  key={`${p.id}::${p.gradeId ?? ""}`}
                   part={p}
-                  onOpen={() => focusPart(p)}
-                  onRemove={() => changeQty(p.id, -p.qty)}
+                  onOpen={() => focusPart({ ...p, name: p.baseName ?? p.name })}
+                  onRemove={() =>
+                    p.gradeId
+                      ? changeGradeQty(p.id, p.gradeId, -p.qty)
+                      : changeQty(p.id, -p.qty)
+                  }
                 />
               ))}
             </div>
@@ -711,6 +821,9 @@ export default function Builder({ user }) {
                     unitPrice={tierPrice(p, 1)}
                     onBump={(d) => changeQty(p.id, d)}
                     categoryLabel={`${cat.major}·${cat.minor}`}
+                    grades={gradesOf(p)}
+                    gradeQtys={gradeQty[p.id] ?? {}}
+                    onGradeBump={(gid, d) => changeGradeQty(p.id, gid, d)}
                   />
                 );
               })}
@@ -780,6 +893,9 @@ export default function Builder({ user }) {
                         price={qty > 0 ? tierPrice(p, qty) : 0}
                         unitPrice={tierPrice(p, 1)}
                         onBump={(d) => changeQty(p.id, d)}
+                        grades={gradesOf(p)}
+                        gradeQtys={gradeQty[p.id] ?? {}}
+                        onGradeBump={(gid, d) => changeGradeQty(p.id, gid, d)}
                       />
                     );
                   })}
