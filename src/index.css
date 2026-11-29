@@ -1395,6 +1395,42 @@ body.is-sorting .part-admin-card { cursor: grabbing; }
 .part-admin-card .input.sm { font-size: 11px; padding: 3px 4px; }
 .part-admin-card .btn.sm { min-height: 30px; padding: 2px 8px; font-size: 11px; }
 
+/* ── 파츠 카드 오른쪽 위 ON/OFF (견적 만들기 화면에 보일지) ── */
+/* 버튼과 ⠿ 핸들이 사진을 가리지 않게 카드 위쪽에 한 줄을 비워 둔다. */
+.part-admin-card { padding-top: 23px; }
+.part-toggle {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 2;
+  min-width: 36px;
+  min-height: 22px;
+  padding: 1px 5px;
+  font-family: inherit;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  line-height: 1;
+  border: 2px solid var(--line);
+  border-radius: 0;
+  background: var(--olive);
+  color: #fff;
+  box-shadow: 1.5px 1.5px 0 rgba(29, 26, 22, 0.5);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.part-toggle.off {
+  background: var(--paper-3);
+  color: var(--ink-faint);
+  border-color: var(--ink-faint);
+  box-shadow: none;
+}
+.part-toggle:active { transform: translate(1.5px, 1.5px); box-shadow: none; }
+/* 끈 파츠는 지우지 않고 흐리게 남긴다 */
+.part-admin-card.is-off { opacity: 0.55; }
+.part-admin-card.is-off .name { text-decoration: line-through; }
+.part-admin-card.is-off .part-cat-tag { color: var(--ink-faint); }
+
 /* ── 견적 기기 설정 동기화 상태 줄 (SyncBar) ───────────────── */
 .sync-bar {
   display: flex;

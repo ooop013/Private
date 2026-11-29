@@ -2,6 +2,7 @@
 //
 // 여기 담기는 값(모두 브라우저 localStorage에 있던 것):
 //   세부 옵션(baseMenuOptions) · 파츠 대분류/중분류(partCategories) · 대분류 이름 목록(partMajors)
+//   파츠 박스 ON/OFF(partVisibility)
 //   표시 순서(quoteOrder) · 추가메뉴/추가 옵션 분류(addonGroups, addonGroupNames)
 //   수량 스테퍼 설정(addonQtyPrefs) · 발급한 쿠폰(coupons)
 //
@@ -20,6 +21,7 @@ export const PREF_KEYS = {
   baseMenuOptions: "room9_base_menu_options_v1",
   partCategories: "room9_part_category_v1",
   partMajors: "room9_part_majors_v1",
+  partVisibility: "room9_part_visibility_v1",
   quoteOrder: "room9_quote_order_v1",
   addonGroups: "room9_addon_group_v1",
   addonGroupNames: "room9_addon_group_name_v1",
@@ -34,6 +36,7 @@ export const PREF_SHAPE = {
   baseMenuOptions: "object",
   partCategories: "object",
   partMajors: "array",
+  partVisibility: "object",
   quoteOrder: "object",
   addonGroups: "object",
   addonGroupNames: "object",

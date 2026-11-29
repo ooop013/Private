@@ -47,11 +47,12 @@ function test(name, fn) {
 
 const isBlank = () => memory.size === 0;
 
-test("키 목록: 화면 설정 8종이 모두 계정 동기화 대상", () => {
+test("키 목록: 화면 설정 9종이 모두 계정 동기화 대상", () => {
   assert.deepEqual(PREF_KEY_LIST, [
     "baseMenuOptions",
     "partCategories",
     "partMajors",
+    "partVisibility",
     "quoteOrder",
     "addonGroups",
     "addonGroupNames",
@@ -59,6 +60,7 @@ test("키 목록: 화면 설정 8종이 모두 계정 동기화 대상", () => {
     "coupons",
   ]);
   assert.equal(PREF_KEYS.baseMenuOptions, "room9_base_menu_options_v1");
+  assert.equal(PREF_KEYS.partVisibility, "room9_part_visibility_v1");
   assert.equal(PREF_KEYS.coupons, "room9_quote_coupons_v1");
 });
 

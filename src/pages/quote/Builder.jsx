@@ -5,6 +5,7 @@ import { getBaseMenuOptions, parsePrice } from "./baseMenuOptions";
 import { isCareAddon } from "./addonGroups";
 import { applyOrder } from "./quoteOrder";
 import { getPartCategory, groupParts } from "./partCategories";
+import { isPartOn, readPartVisibility } from "./partToggles";
 import { isAddonQtyEnabled, readAddonQtyPrefs } from "./addonQtyPrefs";
 import { readCoupons, writeCoupons, makeCoupon } from "./coupons";
 import { useQuotePrefsSync } from "./useQuotePrefsSync";
@@ -257,6 +258,14 @@ export default function Builder({ user }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [parts, prefsVersion]
   );
+  // 가격표 관리 > 파츠에서 OFF로 꺼 둔 파츠는 검색·대분류/중분류 목록에서만 숨긴다.
+  // (이미 담아 둔 파츠와 합계는 그대로 두어 진행 중인 견적이 바뀌지 않게 한다.)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const partVisibility = useMemo(() => readPartVisibility(), [prefsVersion]);
+  const browsableParts = useMemo(
+    () => orderedParts.filter((p) => isPartOn(p.id, partVisibility)),
+    [orderedParts, partVisibility]
+  );
 
   const shownBaseMenus = useMemo(
     () => orderedBaseMenus.filter((m) => matchName(m.name, baseSearch)),
@@ -271,15 +280,15 @@ export default function Builder({ user }) {
     [orderedCare, careSearch]
   );
   const shownParts = useMemo(
-    () => orderedParts.filter((p) => matchName(p.name, partSearch)),
-    [orderedParts, partSearch]
+    () => browsableParts.filter((p) => matchName(p.name, partSearch)),
+    [browsableParts, partSearch]
   );
 
   // 대분류 → 중분류로 묶은 파츠. 대분류 순서는 관리 화면에서 바꾼 순서를 따른다.
   const partGroups = useMemo(
-    () => groupParts(orderedParts),
+    () => groupParts(browsableParts),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [orderedParts, prefsVersion]
+    [browsableParts, prefsVersion]
   );
   const activeGroup = partGroups.find((g) => g.major === partMajor) ?? null;
   const activeMinorGroup = activeGroup
@@ -684,7 +693,11 @@ export default function Builder({ user }) {
             </div>
             <div className="part-list">
               {parts.length > 0 && shownParts.length === 0 && (
-                <span className="chip-empty">‘{partSearchKey}’에 맞는 파츠가 없습니다.</span>
+                <span className="chip-empty">
+                  {browsableParts.length === 0
+                    ? "지금은 꺼 둔 파츠만 있어요. 가격표 관리→파츠에서 켤 수 있어요."
+                    : `‘${partSearchKey}’에 맞는 파츠가 없습니다.`}
+                </span>
               )}
               {shownParts.map((p) => {
                 const qty = partQty[p.id] ?? 0;
@@ -706,6 +719,11 @@ export default function Builder({ user }) {
         ) : (
           <div className="part-open">
             {parts.length === 0 && <span className="chip-empty">등록된 파츠가 없습니다.</span>}
+            {parts.length > 0 && browsableParts.length === 0 && (
+              <span className="chip-empty">
+                지금은 꺼 둔 파츠만 있어요. 가격표 관리→파츠에서 오른쪽 위 ON/OFF로 켤 수 있어요.
+              </span>
+            )}
             <div className="chip-row part-major-row">
               {partGroups.map((g) => {
                 const on = partMajor === g.major;
@@ -724,7 +742,7 @@ export default function Builder({ user }) {
                 );
               })}
             </div>
-            {!activeGroup && parts.length > 0 && (
+            {!activeGroup && browsableParts.length > 0 && (
               <div className="hint" style={{ marginTop: 8 }}>
                 대분류를 누르면 그 안의 중분류 · 금액 · 수량이 펼쳐져요. 담은 파츠는 위에 계속 남아 있어요.
               </div>
