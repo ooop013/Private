@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "../../lib/supabase";
 import { today, onEnter, won } from "../../lib/utils";
 import { getBaseMenuOptions, parsePrice } from "./baseMenuOptions";
@@ -20,6 +20,8 @@ import { useQuotePrefsSync } from "./useQuotePrefsSync";
 import { flushQuotePrefs } from "./quotePrefsRemote";
 import { buildReceiptModel } from "./receipt";
 import { createReceiptPng } from "./receiptCanvas";
+import { readDraft, writeDraft, clearDraft } from "./quoteDraft";
+import { encodeMemo } from "./savedQuotes";
 import ReceiptModal from "./ReceiptModal";
 
 // 이름으로 빠르게 걸러보는 입력창 (검색어가 비면 전체를 그대로 보여준다)
@@ -186,24 +188,28 @@ function AddonChip({ menu, qty, qtyEnabled, onToggle, onBump }) {
   );
 }
 
-export default function Builder({ user }) {
+export default function Builder({ user, initialDraft = null, onDraftConsumed = null, onSaved = null }) {
   const [baseMenus, setBaseMenus] = useState([]);
   const [addonMenus, setAddonMenus] = useState([]);
   const [tiers, setTiers] = useState([]);
   const [parts, setParts] = useState([]);
   const [discountOptions, setDiscountOptions] = useState([]);
 
-  const [selectedBase, setSelectedBase] = useState("");
-  const [selectedOptions, setSelectedOptions] = useState([]);
-  const [addonQty, setAddonQty] = useState({}); // 추가 옵션 { id: 수량 }
-  const [partQty, setPartQty] = useState({});
+  // 이 화면이 처음 열릴 때 채울 값.
+  // ‘저장된 견적’에서 불러왔으면 그 견적(initialDraft), 아니면 브라우저에 남긴 임시저장본을 쓴다.
+  // 그래서 아이폰에서 카톡 사진을 보러 나갔다 돌아와 페이지가 새로 열려도 담던 견적이 남아 있다.
+  const [draftSource] = useState(() => initialDraft ?? readDraft(user?.id));
+  const [selectedBase, setSelectedBase] = useState(draftSource?.selectedBase ?? "");
+  const [selectedOptions, setSelectedOptions] = useState(draftSource?.selectedOptions ?? []);
+  const [addonQty, setAddonQty] = useState(draftSource?.addonQty ?? {}); // 추가 옵션 { id: 수량 }
+  const [partQty, setPartQty] = useState(draftSource?.partQty ?? {});
   // 등급형 파츠의 등급별 수량: { [parts.id]: { [등급 id]: 수량 } }
   // 한 파츠 안에서 베이직 1개 + 프리미엄 1개처럼 등급마다 따로 담는다.
-  const [gradeQty, setGradeQty] = useState({});
-  const [selectedDiscount, setSelectedDiscount] = useState("none");
-  const [flatDiscount, setFlatDiscount] = useState("0");
+  const [gradeQty, setGradeQty] = useState(draftSource?.gradeQty ?? {});
+  const [selectedDiscount, setSelectedDiscount] = useState(draftSource?.selectedDiscount ?? "none");
+  const [flatDiscount, setFlatDiscount] = useState(draftSource?.flatDiscount ?? "0");
   const [coupons, setCoupons] = useState(readCoupons);
-  const [appliedCouponId, setAppliedCouponId] = useState("");
+  const [appliedCouponId, setAppliedCouponId] = useState(draftSource?.appliedCouponId ?? "");
   const [couponName, setCouponName] = useState("");
   const [couponAmount, setCouponAmount] = useState("");
   // 관리 화면에서 정한 추가 옵션의 수량 스테퍼 ON/OFF 설정
@@ -250,6 +256,39 @@ export default function Builder({ user }) {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);
+
+  // ── 견적 임시저장(드래프트) ──────────────────────────────────
+  // 담는 내용이 바뀔 때마다 브라우저에 덮어쓴다(빈 상태가 되면 저장본을 지운다).
+  useEffect(() => {
+    writeDraft(user?.id, {
+      selectedBase,
+      selectedOptions,
+      addonQty,
+      partQty,
+      gradeQty,
+      selectedDiscount,
+      flatDiscount,
+      appliedCouponId,
+    });
+  }, [
+    user?.id,
+    selectedBase,
+    selectedOptions,
+    addonQty,
+    partQty,
+    gradeQty,
+    selectedDiscount,
+    flatDiscount,
+    appliedCouponId,
+  ]);
+
+  // ‘저장된 견적’에서 넘어온 값은 한 번만 쓰고 부모 쪽에서 지운다(다시 들렀을 때 또 덮어쓰지 않게).
+  const consumedRef = useRef(false);
+  useEffect(() => {
+    if (!initialDraft || consumedRef.current) return;
+    consumedRef.current = true;
+    onDraftConsumed?.();
+  }, [initialDraft, onDraftConsumed]);
 
   // 세부 옵션은 브라우저 저장소 + 계정(user metadata)을 함께 쓴다.
   // 폰에서 만든 옵션이 웹에서도, 웹에서 만든 옵션이 폰에서도 뜨도록 진입 시 맞춘다.
@@ -562,6 +601,8 @@ export default function Builder({ user }) {
     setCouponName("");
     setCouponAmount("");
     setCopied(false);
+    // ‘초기화’를 누를 때만 임시저장된 드래프트도 비운다(새 손님으로 시작).
+    clearDraft(user?.id);
   }
 
   // 수량이 2개 이상이면 ‘항목명 ×2’로 보여준다.
@@ -666,11 +707,24 @@ export default function Builder({ user }) {
     }
   }
 
+  // 견적을 quotes에 임시저장한다. ‘저장된 견적’ 탭에서 언제든 다시 불러올 수 있다.
+  // quotes 컬럼만 쓰므로 스키마는 그대로 두고, 화면에서 고른 것 그대로 되살리는 데
+  // 필요한 값(기본메뉴 id·세부 옵션 id·할인 종류·정액·쿠폰)은 memo 끝에 함께 남긴다.
   async function saveQuote() {
     if (!selectedBase) return alert("기본메뉴를 선택하세요.");
     setBusy(true);
     const memoParts = [];
     if (discountLabels.length) memoParts.push(discountLabels.join(" + "));
+    const restoreMeta = {
+      v: 1,
+      baseId: baseMenu?.id ?? null,
+      optionIds: chosenOptions.map((o) => o.id),
+      discountId: discount.id,
+      flat: flatAmount,
+      couponId: appliedCoupon?.id ?? null,
+      couponLabel: appliedCoupon?.label ?? null,
+      couponAmount: appliedCoupon?.amount ?? null,
+    };
     const payload = {
       user_id: user.id,
       quote_date: today(),
@@ -679,20 +733,27 @@ export default function Builder({ user }) {
             id: baseMenu.id,
             name: baseLabel,
             price: baseTotal,
-            options: chosenOptions.map((o) => ({ label: o.label, price: Number(o.price) })),
+            options: chosenOptions.map((o) => ({ id: o.id, label: o.label, price: Number(o.price) })),
           }
         : null,
       addons: carePicks.map((m) => ({ id: m.id, name: m.name, qty: m.qty, price: m.amount, group: "care" })),
-      parts: selectedParts.map((p) => ({ id: p.id, name: p.name, qty: p.qty, price: p.price ?? 0 })),
+      parts: selectedParts.map((p) => ({
+        id: p.id,
+        gradeId: p.gradeId ?? null,
+        name: p.name,
+        qty: p.qty,
+        price: p.price ?? 0,
+      })),
       discount_percent: Number(discount.percent),
       total_amount: total,
-      memo: memoParts.length ? memoParts.join(" · ") : null,
+      memo: encodeMemo(memoParts.join(" · "), restoreMeta),
     };
     const { error } = await supabase.from("quotes").insert(payload);
     setBusy(false);
-    if (error) return alert("저장 실패: " + error.message);
-    alert("견적이 저장되었습니다.");
-    resetForm();
+    if (error) return alert("임시저장에 실패했어요: " + error.message);
+    // 저장해도 화면은 그대로 둔다(카톡 복사·영수증에 계속 쓸 수 있게). 새 손님은 ‘초기화’로.
+    alert("임시저장됐어요. ‘저장된 견적’ 탭에서 언제든 다시 불러올 수 있어요.");
+    onSaved?.();
   }
 
   return (
@@ -877,6 +938,35 @@ export default function Builder({ user }) {
         )}
       </div>
 
+      {/* 메뉴·파츠·추가 옵션을 다 고른 뒤 마지막에 할인을 넣도록, 추가 옵션을 위에 둔다. */}
+      <div className="panel">
+        <div className="panel-head">
+          <h3 style={{ margin: 0 }}>
+            추가 옵션 <span className="muted" style={{ fontWeight: 400, fontSize: 11.5 }}>· 보강·케어</span>
+          </h3>
+          <SearchInput value={careSearch} onChange={setCareSearch} placeholder="추가 옵션 검색" />
+        </div>
+        <div className="chip-row">
+          {orderedCare.length === 0 && (
+            <span className="chip-empty">등록된 추가 옵션이 없습니다. ‘가격표 관리’에서 추가할 수 있어요.</span>
+          )}
+          {orderedCare.length > 0 && shownCareMenus.length === 0 && (
+            <span className="chip-empty">‘{careSearch}’에 맞는 추가 옵션이 없습니다.</span>
+          )}
+          {shownCareMenus.map((m) => (
+            <AddonChip key={m.id} menu={m} qty={addonQty[m.id] ?? 0} qtyEnabled={isQtyOn(m)}
+              onToggle={() => toggleAddon(m.id)}
+              onBump={(d) => bumpAddon(m.id, d)} />
+          ))}
+        </div>
+        {hiddenAddonCount > 0 && (
+          <div className="hint" style={{ marginTop: 8 }}>
+            예전 ‘추가메뉴’에 있던 항목 {hiddenAddonCount}개는 지금 견적 화면에 안 나와요.
+            쓰실 항목은 가격표 관리 → 기본메뉴 · 추가 옵션에서 ‘→ 추가 옵션’을 눌러 주세요.
+          </div>
+        )}
+      </div>
+
       <div className="panel">
         <h3>할인</h3>
         <div className="subhead">할인율</div>
@@ -950,34 +1040,6 @@ export default function Builder({ user }) {
       </div>
 
       <div className="panel">
-        <div className="panel-head">
-          <h3 style={{ margin: 0 }}>
-            추가 옵션 <span className="muted" style={{ fontWeight: 400, fontSize: 11.5 }}>· 보강·케어</span>
-          </h3>
-          <SearchInput value={careSearch} onChange={setCareSearch} placeholder="추가 옵션 검색" />
-        </div>
-        <div className="chip-row">
-          {orderedCare.length === 0 && (
-            <span className="chip-empty">등록된 추가 옵션이 없습니다. ‘가격표 관리’에서 추가할 수 있어요.</span>
-          )}
-          {orderedCare.length > 0 && shownCareMenus.length === 0 && (
-            <span className="chip-empty">‘{careSearch}’에 맞는 추가 옵션이 없습니다.</span>
-          )}
-          {shownCareMenus.map((m) => (
-            <AddonChip key={m.id} menu={m} qty={addonQty[m.id] ?? 0} qtyEnabled={isQtyOn(m)}
-              onToggle={() => toggleAddon(m.id)}
-              onBump={(d) => bumpAddon(m.id, d)} />
-          ))}
-        </div>
-        {hiddenAddonCount > 0 && (
-          <div className="hint" style={{ marginTop: 8 }}>
-            예전 ‘추가메뉴’에 있던 항목 {hiddenAddonCount}개는 지금 견적 화면에 안 나와요.
-            쓰실 항목은 가격표 관리 → 기본메뉴 · 추가 옵션에서 ‘→ 추가 옵션’을 눌러 주세요.
-          </div>
-        )}
-      </div>
-
-      <div className="panel">
         <h3>견적 요약</h3>
         <div className="summary-row"><span>기본메뉴</span><span>{baseMenu ? `${baseLabel} · ${won(baseTotal)}` : "선택 안 함"}</span></div>
         {chosenOptions.length > 0 && (
@@ -1007,7 +1069,7 @@ export default function Builder({ user }) {
           </button>
           <button className="btn" onClick={resetForm}>초기화</button>
           <button className="btn primary" onClick={saveQuote} disabled={busy}>
-            {busy ? "저장 중…" : "견적 저장"}
+            {busy ? "임시저장 중…" : "임시저장"}
           </button>
         </div>
       </div>
