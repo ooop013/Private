@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { supabase } from "../../lib/supabase";
 import { ROOM9_PRESET, ROOM9_PRESET_COUNT } from "./room9Preset";
+import { setAddonGroupByName } from "./addonGroups";
 
 // 이미 등록된 이름은 건너뛰고, 없는 항목만 채운다.
 // 원장이 직접 고친 금액·이름은 그대로 두는 것이 목적이다.
@@ -40,14 +41,16 @@ async function applyRoom9Preset(user) {
     stats.base = newBase.length;
   }
 
-  // 2) 추가메뉴
+  // 2) 추가 옵션 (예전 ‘추가메뉴’ 칸은 없앴으므로, 새로 넣는 항목은 추가 옵션 칸에 나오게 저장한다)
   const newAddon = ROOM9_PRESET.addonMenus.filter((m) => !addonNames.has(m.name));
   stats.skipped += ROOM9_PRESET.addonMenus.length - newAddon.length;
   if (newAddon.length) {
     const { error } = await supabase.from("addon_menus").insert(
       newAddon.map((m) => ({ user_id: user.id, name: m.name, price: m.price }))
     );
-    if (error) throw new Error("추가메뉴 저장 실패: " + error.message);
+    if (error) throw new Error("추가 옵션 저장 실패: " + error.message);
+    // 견적 작성 화면의 ‘추가 옵션’ 칸에 그대로 뜨도록 분류를 저장한다.
+    for (const m of newAddon) setAddonGroupByName(m.name, "care");
     stats.addon = newAddon.length;
   }
 
@@ -115,7 +118,7 @@ export default function Room9PresetButton({ user, onDone }) {
 
   async function run() {
     const ok = confirm(
-      `Room9 기본 가격표(${ROOM9_PRESET_COUNT.base}개 기본메뉴 · ${ROOM9_PRESET_COUNT.addon}개 추가메뉴 · ${ROOM9_PRESET_COUNT.rules}개 가격규칙 · ${ROOM9_PRESET_COUNT.parts}개 파츠 · ${ROOM9_PRESET_COUNT.discounts}개 할인율)를 불러올까요?\n\n` +
+      `Room9 기본 가격표(${ROOM9_PRESET_COUNT.base}개 기본메뉴 · ${ROOM9_PRESET_COUNT.addon}개 추가 옵션 · ${ROOM9_PRESET_COUNT.rules}개 가격규칙 · ${ROOM9_PRESET_COUNT.parts}개 파츠 · ${ROOM9_PRESET_COUNT.discounts}개 할인율)를 불러올까요?\n\n` +
         "이미 같은 이름으로 등록된 항목과 금액은 건드리지 않고, 없는 항목만 채웁니다."
     );
     if (!ok) return;
@@ -124,7 +127,7 @@ export default function Room9PresetButton({ user, onDone }) {
       const s = await applyRoom9Preset(user);
       alert(
         "Room9 기본 가격표를 채웠습니다.\n\n" +
-          `기본메뉴 +${s.base} · 추가메뉴 +${s.addon} · 가격규칙 +${s.rules} · 수량별 금액 +${s.tiers} · 파츠 +${s.parts} · 할인율 +${s.discounts}\n` +
+          `기본메뉴 +${s.base} · 추가 옵션 +${s.addon} · 가격규칙 +${s.rules} · 수량별 금액 +${s.tiers} · 파츠 +${s.parts} · 할인율 +${s.discounts}\n` +
           `이미 있어서 건너뜀: ${s.skipped}건`
       );
       // 지금 열려 있는 관리 탭 목록도 새로 읽게 한다.

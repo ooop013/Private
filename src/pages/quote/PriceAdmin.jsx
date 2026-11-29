@@ -8,7 +8,7 @@ import Room9PresetButton from "./Room9PresetButton";
 const TABS = [
   { key: "rules", label: "가격규칙" },
   { key: "parts", label: "파츠" },
-  { key: "menus", label: "기본/추가메뉴" },
+  { key: "menus", label: "기본메뉴·추가 옵션" },
   { key: "discounts", label: "할인율" },
 ];
 

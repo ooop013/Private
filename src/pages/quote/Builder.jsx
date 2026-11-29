@@ -168,7 +168,7 @@ function signedAmount(amount) {
   return `${amount > 0 ? "+" : ""}${won(amount)}`;
 }
 
-// 추가메뉴·추가 옵션 칩: 누르면 켜지고, 수량 ON인 항목만 − 수량 + 스테퍼가 붙는다.
+// 추가 옵션 칩: 누르면 켜지고, 수량 ON인 항목만 − 수량 + 스테퍼가 붙는다.
 function AddonChip({ menu, qty, qtyEnabled, onToggle, onBump }) {
   return (
     <span className={`chip ${qty > 0 ? "on" : ""}`}>
@@ -195,7 +195,7 @@ export default function Builder({ user }) {
 
   const [selectedBase, setSelectedBase] = useState("");
   const [selectedOptions, setSelectedOptions] = useState([]);
-  const [addonQty, setAddonQty] = useState({}); // 추가메뉴·추가 옵션 공통 { id: 수량 }
+  const [addonQty, setAddonQty] = useState({}); // 추가 옵션 { id: 수량 }
   const [partQty, setPartQty] = useState({});
   // 등급형 파츠의 등급별 수량: { [parts.id]: { [등급 id]: 수량 } }
   // 한 파츠 안에서 베이직 1개 + 프리미엄 1개처럼 등급마다 따로 담는다.
@@ -206,7 +206,7 @@ export default function Builder({ user }) {
   const [appliedCouponId, setAppliedCouponId] = useState("");
   const [couponName, setCouponName] = useState("");
   const [couponAmount, setCouponAmount] = useState("");
-  // 관리 화면에서 정한 추가메뉴·추가 옵션의 수량 스테퍼 ON/OFF 설정
+  // 관리 화면에서 정한 추가 옵션의 수량 스테퍼 ON/OFF 설정
   const prefsVersion = useQuotePrefsSync();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const qtyPrefs = useMemo(() => readAddonQtyPrefs(), [prefsVersion]);
@@ -220,7 +220,6 @@ export default function Builder({ user }) {
     [ruleGrades]
   );
   const [baseSearch, setBaseSearch] = useState("");
-  const [addonSearch, setAddonSearch] = useState("");
   const [careSearch, setCareSearch] = useState("");
   const [partSearch, setPartSearch] = useState("");
   // 파츠 패널: 평소엔 대분류 칩 한 줄만, 누르면 그 아래에 중분류 → 금액·수량
@@ -344,13 +343,17 @@ export default function Builder({ user }) {
     void prefsVersion; // 계정에서 받은 순서를 반영하려면 다시 계산한다
     return applyOrder(baseMenus, "base");
   }, [baseMenus, prefsVersion]);
-  const orderedAddons = useMemo(
-    () => applyOrder(addonMenus.filter((m) => !isCareAddon(m)), "addon"),
+  // 견적 화면에는 ‘추가 옵션’ 한 칸만 있다(추가메뉴 칸은 없앴다).
+  // 관리 화면에서 추가 옵션 표에 넣은 항목이 그대로 여기 나온다.
+  const orderedCare = useMemo(
+    () => applyOrder(addonMenus.filter((m) => isCareAddon(m)), "care"),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [addonMenus, prefsVersion]
   );
-  const orderedCare = useMemo(
-    () => applyOrder(addonMenus.filter((m) => isCareAddon(m)), "care"),
+  // 예전 ‘추가메뉴’ 칸에만 있던 항목 수(견적 화면에 안 나오는 항목).
+  // 추가 옵션으로 옮기면 한 번에 줄어든다.
+  const hiddenAddonCount = useMemo(
+    () => addonMenus.filter((m) => !isCareAddon(m)).length,
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [addonMenus, prefsVersion]
   );
@@ -371,10 +374,6 @@ export default function Builder({ user }) {
   const shownBaseMenus = useMemo(
     () => orderedBaseMenus.filter((m) => matchName(m.name, baseSearch)),
     [orderedBaseMenus, baseSearch]
-  );
-  const shownAddonMenus = useMemo(
-    () => orderedAddons.filter((m) => matchName(m.name, addonSearch)),
-    [orderedAddons, addonSearch]
   );
   const shownCareMenus = useMemo(
     () => orderedCare.filter((m) => matchName(m.name, careSearch)),
@@ -476,19 +475,14 @@ export default function Builder({ user }) {
       : baseMenu.name
     : "";
 
-  const addons = orderedAddons
-    .map((m) => ({ ...m, qty: addonQty[m.id] ?? 0 }))
-    .filter((m) => m.qty > 0)
-    .map((m) => ({ ...m, amount: Number(m.price) * m.qty }));
   const carePicks = orderedCare
     .map((m) => ({ ...m, qty: addonQty[m.id] ?? 0 }))
     .filter((m) => m.qty > 0)
     .map((m) => ({ ...m, amount: Number(m.price) * m.qty }));
 
-  const addonAmount = addons.reduce((a, m) => a + m.amount, 0);
   const careAmount = carePicks.reduce((a, m) => a + m.amount, 0);
   const partsAmount = selectedParts.reduce((a, p) => a + (p.price ?? 0), 0);
-  const subtotal = baseTotal + addonAmount + careAmount + partsAmount;
+  const subtotal = baseTotal + careAmount + partsAmount;
 
   const allDiscounts = useMemo(
     () => [{ id: "none", label: "없음", percent: 0 }, ...applyOrder(discountOptions, "discounts")],
@@ -583,9 +577,6 @@ export default function Builder({ user }) {
     if (pricedOptions.length) {
       lines.push(`• 세부 옵션: ${pricedOptions.map((o) => `${o.label} ${optionAmountTag(o.price)}`).join(", ")}`);
     }
-    if (addons.length) {
-      lines.push(`• 추가: ${addons.map(lineItem).join(", ")}`);
-    }
     if (carePicks.length) {
       lines.push(`• 추가 옵션: ${carePicks.map(lineItem).join(", ")}`);
     }
@@ -603,7 +594,7 @@ export default function Builder({ user }) {
   }
 
   const hasSelection =
-    Boolean(selectedBase) || addons.length > 0 || carePicks.length > 0 || selectedParts.length > 0;
+    Boolean(selectedBase) || carePicks.length > 0 || selectedParts.length > 0;
 
   async function copyQuote() {
     if (!hasSelection) {
@@ -650,7 +641,8 @@ export default function Builder({ user }) {
             options: chosenOptions.map((o) => ({ label: o.label, price: Number(o.price) || 0 })),
           }
         : null,
-      addons: addons.map((m) => ({ name: m.name, qty: m.qty, amount: m.amount })),
+      // 추가메뉴 칸은 없앴으니 영수증에도 추가메뉴 섹션은 넣지 않는다.
+      addons: [],
       care: carePicks.map((m) => ({ name: m.name, qty: m.qty, amount: m.amount })),
       parts: selectedParts.map((p) => ({
         name: p.name,
@@ -690,10 +682,7 @@ export default function Builder({ user }) {
             options: chosenOptions.map((o) => ({ label: o.label, price: Number(o.price) })),
           }
         : null,
-      addons: [
-        ...addons.map((m) => ({ id: m.id, name: m.name, qty: m.qty, price: m.amount, group: "addon" })),
-        ...carePicks.map((m) => ({ id: m.id, name: m.name, qty: m.qty, price: m.amount, group: "care" })),
-      ],
+      addons: carePicks.map((m) => ({ id: m.id, name: m.name, qty: m.qty, price: m.amount, group: "care" })),
       parts: selectedParts.map((p) => ({ id: p.id, name: p.name, qty: p.qty, price: p.price ?? 0 })),
       discount_percent: Number(discount.percent),
       total_amount: total,
@@ -747,24 +736,6 @@ export default function Builder({ user }) {
             </div>
           </div>
         )}
-      </div>
-
-      <div className="panel">
-        <div className="panel-head">
-          <h3 style={{ margin: 0 }}>추가메뉴</h3>
-          <SearchInput value={addonSearch} onChange={setAddonSearch} placeholder="추가메뉴 검색" />
-        </div>
-        <div className="chip-row">
-          {orderedAddons.length === 0 && <span className="chip-empty">등록된 추가메뉴가 없습니다.</span>}
-          {orderedAddons.length > 0 && shownAddonMenus.length === 0 && (
-            <span className="chip-empty">‘{addonSearch}’에 맞는 추가메뉴가 없습니다.</span>
-          )}
-          {shownAddonMenus.map((m) => (
-            <AddonChip key={m.id} menu={m} qty={addonQty[m.id] ?? 0} qtyEnabled={isQtyOn(m)}
-              onToggle={() => toggleAddon(m.id)}
-              onBump={(d) => bumpAddon(m.id, d)} />
-          ))}
-        </div>
       </div>
 
       <div className="panel">
@@ -998,6 +969,12 @@ export default function Builder({ user }) {
               onBump={(d) => bumpAddon(m.id, d)} />
           ))}
         </div>
+        {hiddenAddonCount > 0 && (
+          <div className="hint" style={{ marginTop: 8 }}>
+            예전 ‘추가메뉴’에 있던 항목 {hiddenAddonCount}개는 지금 견적 화면에 안 나와요.
+            쓰실 항목은 가격표 관리 → 기본메뉴 · 추가 옵션에서 ‘→ 추가 옵션’을 눌러 주세요.
+          </div>
+        )}
       </div>
 
       <div className="panel">
@@ -1006,7 +983,6 @@ export default function Builder({ user }) {
         {chosenOptions.length > 0 && (
           <div className="summary-row"><span>세부옵션</span><span>{chosenOptions.map((o) => `${o.label}${optionAmountTag(o.price) ? ` ${optionAmountTag(o.price)}` : ""}`).join(", ")} · {optionAmount === 0 ? "추가금 없음" : signedAmount(optionAmount)}</span></div>
         )}
-        <div className="summary-row"><span>추가메뉴</span><span>{addons.length ? `${addons.map(withQty).join(", ")} · ${won(addonAmount)}` : "없음"}</span></div>
         <div className="summary-row"><span>추가 옵션</span><span>{carePicks.length ? `${carePicks.map(withQty).join(", ")} · ${won(careAmount)}` : "없음"}</span></div>
         <div className="summary-row"><span>파츠</span><span>{selectedParts.length ? `${selectedParts.map((p) => `${p.name} ${p.qty}개`).join(", ")} · ${won(partsAmount)}` : "없음"}</span></div>
         <div className="summary-row"><span>할인</span><span>{discountAmount > 0 ? discountSummary : discount.label}</span></div>
