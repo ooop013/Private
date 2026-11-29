@@ -361,6 +361,22 @@ h1, h2, h3, h4, .brand, .page-title, .stat-card .value, .summary-total {
   line-height: 1.35;
 }
 .cal-day.empty { border-color: transparent; background: transparent; }
+.cal-day.clickable {
+  cursor: pointer;
+  transition: transform 0.06s ease, box-shadow 0.06s ease, background 0.06s ease;
+}
+.cal-day.clickable:hover,
+.cal-day.clickable:focus-visible {
+  background: #fff5da;
+  border-color: var(--ink);
+  outline: none;
+}
+.cal-day.clickable:focus-visible { box-shadow: 0 0 0 2px var(--amber); }
+.cal-day.clickable:active {
+  transform: translate(1px, 1px);
+  background: #f6e6c2;
+  box-shadow: inset 1px 1px 0 #c3b79f;
+}
 .cal-day .d {
   font-weight: 700;
   font-size: 11.5px;

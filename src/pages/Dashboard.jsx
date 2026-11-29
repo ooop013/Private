@@ -8,7 +8,7 @@ import {
   daysInMonth, monthRange, num, salePayments, settledPaymentAmount, thisMonth, won,
 } from "../lib/utils";
 
-export default function Dashboard({ onOpenPending }) {
+export default function Dashboard({ onOpenPending, onOpenDate }) {
   const [ym, setYm] = useState(thisMonth());
   const [sales, setSales] = useState([]);
   const [expenses, setExpenses] = useState([]);
@@ -156,16 +156,33 @@ export default function Dashboard({ onOpenPending }) {
           {Array.from({ length: calLeadBlanks }).map((_, i) => (
             <div key={`b${i}`} className="cal-day empty" />
           ))}
-          {calendarDays.map((c) => (
-            <div key={c.day} className="cal-day">
-              <div className="d">{c.day}</div>
-              {c.sales > 0 && <div className="cal-sales">+{num(c.sales)}</div>}
-              {c.expense > 0 && <div className="cal-expense">-{num(c.expense)}</div>}
-              {(c.sales > 0 || c.expense > 0) && (
-                <div className={`cal-total ${c.total >= 0 ? "pos" : "neg"}`}>{num(c.total)}</div>
-              )}
-            </div>
-          ))}
+          {calendarDays.map((c) => {
+            const dateStr = `${ym}-${String(c.day).padStart(2, "0")}`;
+            return (
+              <div
+                key={c.day}
+                className="cal-day clickable"
+                role="button"
+                tabIndex={0}
+                title={`${dateStr} 매출관리 열기`}
+                aria-label={`${dateStr} 매출관리 열기`}
+                onClick={() => onOpenDate?.(dateStr)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    onOpenDate?.(dateStr);
+                  }
+                }}
+              >
+                <div className="d">{c.day}</div>
+                {c.sales > 0 && <div className="cal-sales">+{num(c.sales)}</div>}
+                {c.expense > 0 && <div className="cal-expense">-{num(c.expense)}</div>}
+                {(c.sales > 0 || c.expense > 0) && (
+                  <div className={`cal-total ${c.total >= 0 ? "pos" : "neg"}`}>{num(c.total)}</div>
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
 

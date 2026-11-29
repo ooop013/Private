@@ -143,6 +143,10 @@ export default function App() {
             setSalesRequest({ key: Date.now(), date: pendingDate, filter: "pending" });
             setTab("sales");
           }}
+          onOpenDate={(selectedDate) => {
+            setSalesRequest({ key: Date.now(), date: selectedDate, filter: "all" });
+            setTab("sales");
+          }}
         />
       )}
       {tab === "sales" && (
@@ -151,7 +155,7 @@ export default function App() {
           user={user}
           initialDate={salesRequest?.date}
           initialFilter={salesRequest?.filter}
-          focusPending={Boolean(salesRequest)}
+          focusPending={salesRequest?.filter === "pending"}
         />
       )}
       {tab === "materials" && <Materials user={user} />}
