@@ -3,6 +3,7 @@ import {
   Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import { supabase } from "../lib/supabase";
+import { MonthNav } from "../components/Ui";
 import ProfitDeductionChips from "../components/ProfitDeductionChips";
 import {
   calculateProfitWithDeductions,
