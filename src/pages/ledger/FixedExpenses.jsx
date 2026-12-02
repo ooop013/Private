@@ -14,6 +14,7 @@ export default function FixedExpenses() {
   const [utilAmount, setUtilAmount] = useState("");
   const [utilMemo, setUtilMemo] = useState("");
   const [newName, setNewName] = useState("");
+  const [newAmount, setNewAmount] = useState("");
   const [newCategory, setNewCategory] = useState("shop");
   const [editingId, setEditingId] = useState(null);
   const [editName, setEditName] = useState("");
