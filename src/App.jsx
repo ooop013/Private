@@ -152,6 +152,7 @@ export default function App() {
             setTab("sales");
           }}
           onOpenAnnual={() => setTab("annual")}
+          onOpenFixed={() => setTab("ledger")}
         />
       )}
       {tab === "sales" && (
@@ -173,6 +174,7 @@ export default function App() {
             setHomeYm(targetYm);
             setTab("home");
           }}
+          onOpenFixed={() => setTab("ledger")}
         />
       )}
 

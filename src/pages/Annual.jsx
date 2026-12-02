@@ -4,15 +4,28 @@ import {
 } from "recharts";
 import { supabase } from "../lib/supabase";
 import { YearNav } from "../components/Ui";
+import ProfitDeductionChips from "../components/ProfitDeductionChips";
+import {
+  calculateProfitWithDeductions,
+  getMonthFixedSummary,
+  loadFixedExpenses,
+  readLocalFixedExpenses,
+  saveFixedExpenses,
+} from "../lib/fixedExpenses";
 import {
   num, salePayments, settledPaymentAmount, thisYear, won,
 } from "../lib/utils";
 
-export default function Annual({ onSelectMonth }) {
+export default function Annual({ onSelectMonth, onOpenFixed }) {
   const [year, setYear] = useState(thisYear());
   const [sales, setSales] = useState([]);
   const [expenses, setExpenses] = useState([]);
+  const [fixedState, setFixedState] = useState(readLocalFixedExpenses);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    loadFixedExpenses().then(setFixedState);
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -73,7 +86,16 @@ export default function Annual({ onSelectMonth }) {
       const ledgerRows = mExpenses.filter((x) => x.kind === "ledger");
       const ledgerExpense = sum(ledgerRows.filter((x) => x.entry_type === "expense"), (r) => r.amount);
       const ledgerIncome = sum(ledgerRows.filter((x) => x.entry_type === "income"), (r) => r.amount);
-      const profit = netRevenue + ledgerIncome - material - ledgerExpense;
+
+      const fixedSummary = getMonthFixedSummary(fixedState, ym);
+      const profitCalc = calculateProfitWithDeductions({
+        netRevenue,
+        ledgerIncome,
+        material,
+        ledgerExpense,
+        fixedSummary,
+        deductions: fixedState.deductions,
+      });
 
       return {
         m,
@@ -92,14 +114,21 @@ export default function Annual({ onSelectMonth }) {
         materialCount: mExpenses.filter((x) => x.kind === "material").length,
         ledgerExpense,
         ledgerIncome,
-        profit,
+        shopRent: fixedSummary.shopRent,
+        homeRent: fixedSummary.homeRent,
+        utility: fixedSummary.utility,
+        utilityMemo: fixedSummary.utilityMemo,
+        totalFixed: fixedSummary.total,
+        profitCalc,
+        profit: profitCalc.profit,
         카드: cardNet,
         현금: cashSum,
         재료비: material,
-        순이익: profit,
+        가게세: fixedSummary.shopRent,
+        순이익: profitCalc.profit,
       };
     });
-  }, [sales, expenses, year]);
+  }, [sales, expenses, fixedState, year]);
 
   const annualStat = useMemo(() => {
     const sumKey = (arr, k) => arr.reduce((a, r) => a + Number(r[k] ?? 0), 0);
@@ -110,9 +139,14 @@ export default function Annual({ onSelectMonth }) {
     const totalCash = sumKey(monthlyData, "cashSum");
     const totalFee = sumKey(monthlyData, "fee");
     const totalMaterial = sumKey(monthlyData, "material");
+    const totalShopRent = sumKey(monthlyData, "shopRent");
+    const totalHomeRent = sumKey(monthlyData, "homeRent");
+    const totalUtility = sumKey(monthlyData, "utility");
     const totalLedgerExpense = sumKey(monthlyData, "ledgerExpense");
     const totalLedgerIncome = sumKey(monthlyData, "ledgerIncome");
+    const totalFixed = sumKey(monthlyData, "totalFixed");
     const totalProfit = sumKey(monthlyData, "profit");
+    const totalDeductions = sum(monthlyData, (r) => r.profitCalc?.totalDeductions ?? 0);
     const totalSalesCount = sumKey(monthlyData, "salesCount");
     const cardCount = sumKey(monthlyData, "cardCount");
     const cashCount = sumKey(monthlyData, "cashCount");
@@ -120,6 +154,12 @@ export default function Annual({ onSelectMonth }) {
 
     const cardPct = totalGrossRevenue > 0 ? Math.round((totalCardGross / totalGrossRevenue) * 100) : 0;
     const materialRatio = totalNetRevenue > 0 ? ((totalMaterial / totalNetRevenue) * 100).toFixed(1) : "0.0";
+
+    const d = fixedState.deductions || {};
+    const isShopOnly = d.material && d.shopRent && d.utility && !d.homeRent && !d.living;
+    const isPersonalFull = d.material && d.shopRent && d.utility && d.homeRent && d.living;
+    const mode = isShopOnly ? "shop" : isPersonalFull ? "personal" : "custom";
+    const activeCount = Object.values(d).filter(Boolean).length;
 
     return {
       totalNetRevenue,
@@ -129,8 +169,13 @@ export default function Annual({ onSelectMonth }) {
       totalCash,
       totalFee,
       totalMaterial,
+      totalShopRent,
+      totalHomeRent,
+      totalUtility,
       totalLedgerExpense,
       totalLedgerIncome,
+      totalFixed,
+      totalDeductions,
       totalProfit,
       totalSalesCount,
       cardCount,
@@ -138,8 +183,10 @@ export default function Annual({ onSelectMonth }) {
       materialCount,
       cardPct,
       materialRatio,
+      mode,
+      activeCount,
     };
-  }, [monthlyData]);
+  }, [monthlyData, fixedState.deductions]);
 
   const materialCategories = useMemo(() => {
     const catMap = {};
@@ -162,7 +209,7 @@ export default function Annual({ onSelectMonth }) {
   function downloadCsv() {
     const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const lines = [
-      ["월", "카드매출(정산)", "카드매출(결제)", "현금매출", "총매출(정산기준)", "재료비", "가계부지출", "가계부수입", "순이익"].map(esc).join(","),
+      ["월", "카드매출(정산)", "카드매출(결제)", "현금매출", "총매출(정산기준)", "재료비", "가게세", "공과금", "집월세", "가계부생활비", "순이익"].map(esc).join(","),
       ...monthlyData.map((r) => [
         r.label,
         r.cardNet,
@@ -170,8 +217,10 @@ export default function Annual({ onSelectMonth }) {
         r.cashSum,
         r.netRevenue,
         r.material,
+        r.shopRent,
+        r.utility,
+        r.homeRent,
         r.ledgerExpense,
-        r.ledgerIncome,
         r.profit,
       ].map(esc).join(",")),
       [
@@ -181,8 +230,10 @@ export default function Annual({ onSelectMonth }) {
         annualStat.totalCash,
         annualStat.totalNetRevenue,
         annualStat.totalMaterial,
+        annualStat.totalShopRent,
+        annualStat.totalUtility,
+        annualStat.totalHomeRent,
         annualStat.totalLedgerExpense,
-        annualStat.totalLedgerIncome,
         annualStat.totalProfit,
       ].map(esc).join(","),
     ];
@@ -221,14 +272,37 @@ export default function Annual({ onSelectMonth }) {
             결제 기준 {won(annualStat.totalGrossRevenue)} · 카드 수수료 -{won(annualStat.totalFee)}
           </div>
         </div>
-        <div className="stat-card">
-          <div className="label">{year}년 순이익 (매출 + 가계부수입 − 재료비 − 지출)</div>
+        <div className="stat-card" style={{ gridColumn: "span 2" }}>
+          <div className="label">
+            {annualStat.mode === "shop"
+              ? `🏢 ${year}년 샵 순이익 (매출 − 재료비 − 가게세 − 공과금)`
+              : annualStat.mode === "personal"
+              ? `🏠 ${year}년 최종 순수익 (가게 + 집세·생활비까지 모두 차감)`
+              : `${year}년 순이익 (체크 항목 ${annualStat.activeCount}개 차감)`}
+          </div>
           <div className={`value ${annualStat.totalProfit >= 0 ? "pos" : "neg"}`}>
             {won(annualStat.totalProfit)}
           </div>
           <div className="sub">
-            재료비 {won(annualStat.totalMaterial)} · 가계부 지출 {won(annualStat.totalLedgerExpense)} · 수입 {won(annualStat.totalLedgerIncome)}
+            총매출 {won(annualStat.totalNetRevenue)} − 총차감 {won(annualStat.totalDeductions)}
+            {annualStat.totalLedgerIncome > 0 ? ` + 기타수입 ${won(annualStat.totalLedgerIncome)}` : ""}
           </div>
+          <ProfitDeductionChips
+            deductions={fixedState.deductions}
+            onChange={async (nextDeductions) => {
+              const nextState = { ...fixedState, deductions: nextDeductions };
+              setFixedState(nextState);
+              await saveFixedExpenses(nextState);
+            }}
+            amounts={{
+              material: annualStat.totalMaterial,
+              shopRent: annualStat.totalShopRent,
+              utility: annualStat.totalUtility,
+              homeRent: annualStat.totalHomeRent,
+              living: annualStat.totalLedgerExpense,
+            }}
+            onOpenFixed={onOpenFixed}
+          />
         </div>
         <div className="stat-card">
           <div className="label">카드 · 현금 결제 비율</div>
@@ -283,6 +357,7 @@ export default function Annual({ onSelectMonth }) {
             <Legend wrapperStyle={{ fontSize: 12, fontFamily: "Galmuri11, monospace" }} />
             <Bar dataKey="카드" stackId="sales" fill="#8c2f39" radius={[0, 0, 0, 0]} />
             <Bar dataKey="현금" stackId="sales" fill="#4a634d" radius={[0, 0, 0, 0]} />
+            <Bar dataKey="고정지출" fill="#6e655c" radius={[0, 0, 0, 0]} />
             <Bar dataKey="재료비" fill="#b9791f" radius={[0, 0, 0, 0]} />
             <Line type="monotone" dataKey="순이익" stroke="#1d1a16" strokeWidth={2} dot={{ r: 3 }} />
           </ComposedChart>
@@ -300,14 +375,25 @@ export default function Annual({ onSelectMonth }) {
           <table className="table">
             <thead>
               <tr>
-                <th style={{ width: "64px" }}>월</th>
-                <th className="r">카드 매출 (정산)</th>
-                <th className="r">현금 매출</th>
-                <th className="r">총매출 (정산 기준)</th>
-                <th className="r">재료비</th>
-                <th className="r">가계부 지출</th>
+                <th style={{ width: "54px" }}>월</th>
+                <th className="r">총매출 (정산)</th>
+                <th className="r" style={{ opacity: fixedState.deductions?.material ? 1 : 0.5 }}>
+                  재료비
+                </th>
+                <th className="r" style={{ opacity: fixedState.deductions?.shopRent ? 1 : 0.5 }}>
+                  가게세
+                </th>
+                <th className="r" style={{ opacity: fixedState.deductions?.utility ? 1 : 0.5 }}>
+                  공과금
+                </th>
+                <th className="r" style={{ opacity: fixedState.deductions?.homeRent ? 1 : 0.5 }}>
+                  집월세
+                </th>
+                <th className="r" style={{ opacity: fixedState.deductions?.living ? 1 : 0.5 }}>
+                  생활비
+                </th>
                 <th className="r">순이익</th>
-                <th style={{ width: "72px", textAlign: "center" }}>상세</th>
+                <th style={{ width: "68px", textAlign: "center" }}>상세</th>
               </tr>
             </thead>
             <tbody>
@@ -324,21 +410,54 @@ export default function Annual({ onSelectMonth }) {
                       <strong>{r.label}</strong>
                     </td>
                     <td className="r">
-                      {won(r.cardNet)}
-                      {r.cardGross !== r.cardNet && (
-                        <small className="muted" style={{ display: "block", fontSize: "11px" }}>
-                          결제 {won(r.cardGross)}
-                        </small>
-                      )}
-                    </td>
-                    <td className="r">{won(r.cashSum)}</td>
-                    <td className="r">
                       <strong>{won(r.netRevenue)}</strong>
+                      <small className="muted" style={{ display: "block", fontSize: "11px" }}>
+                        카드 {won(r.cardNet)} · 현금 {won(r.cashSum)}
+                      </small>
                     </td>
-                    <td className="r" style={{ color: r.material > 0 ? "var(--amber)" : undefined }}>
+                    <td
+                      className="r"
+                      style={{
+                        color: r.material > 0 ? "var(--amber)" : undefined,
+                        opacity: fixedState.deductions?.material ? 1 : 0.45,
+                      }}
+                    >
                       {won(r.material)}
                     </td>
-                    <td className="r">{won(r.ledgerExpense)}</td>
+                    <td
+                      className="r"
+                      style={{
+                        color: "var(--ink-soft)",
+                        opacity: fixedState.deductions?.shopRent ? 1 : 0.45,
+                      }}
+                    >
+                      {won(r.shopRent)}
+                    </td>
+                    <td
+                      className="r"
+                      style={{
+                        opacity: fixedState.deductions?.utility ? 1 : 0.45,
+                      }}
+                    >
+                      {r.utility > 0 ? won(r.utility) : "—"}
+                    </td>
+                    <td
+                      className="r"
+                      style={{
+                        color: "var(--ink-soft)",
+                        opacity: fixedState.deductions?.homeRent ? 1 : 0.45,
+                      }}
+                    >
+                      {won(r.homeRent)}
+                    </td>
+                    <td
+                      className="r"
+                      style={{
+                        opacity: fixedState.deductions?.living ? 1 : 0.45,
+                      }}
+                    >
+                      {won(r.ledgerExpense)}
+                    </td>
                     <td className={`r ${r.profit >= 0 ? "pos" : "neg"}`}>
                       <strong>{won(r.profit)}</strong>
                     </td>
@@ -362,26 +481,55 @@ export default function Annual({ onSelectMonth }) {
             <tfoot>
               <tr style={{ background: "var(--paper-3)", borderTop: "2px solid var(--ink)" }}>
                 <td>
-                  <strong>올해 합계</strong>
-                </td>
-                <td className="r">
-                  <strong>{won(annualStat.totalCardNet)}</strong>
-                  {annualStat.totalCardGross !== annualStat.totalCardNet && (
-                    <small className="muted" style={{ display: "block", fontSize: "11px" }}>
-                      결제 {won(annualStat.totalCardGross)}
-                    </small>
-                  )}
-                </td>
-                <td className="r">
-                  <strong>{won(annualStat.totalCash)}</strong>
+                  <strong>합계</strong>
                 </td>
                 <td className="r">
                   <strong>{won(annualStat.totalNetRevenue)}</strong>
+                  <small className="muted" style={{ display: "block", fontSize: "11px" }}>
+                    카드 {won(annualStat.totalCardNet)} · 현금 {won(annualStat.totalCash)}
+                  </small>
                 </td>
-                <td className="r" style={{ color: "var(--amber)" }}>
+                <td
+                  className="r"
+                  style={{
+                    color: "var(--amber)",
+                    opacity: fixedState.deductions?.material ? 1 : 0.45,
+                  }}
+                >
                   <strong>{won(annualStat.totalMaterial)}</strong>
                 </td>
-                <td className="r">
+                <td
+                  className="r"
+                  style={{
+                    color: "var(--ink-soft)",
+                    opacity: fixedState.deductions?.shopRent ? 1 : 0.45,
+                  }}
+                >
+                  <strong>{won(annualStat.totalShopRent)}</strong>
+                </td>
+                <td
+                  className="r"
+                  style={{
+                    opacity: fixedState.deductions?.utility ? 1 : 0.45,
+                  }}
+                >
+                  <strong>{won(annualStat.totalUtility)}</strong>
+                </td>
+                <td
+                  className="r"
+                  style={{
+                    color: "var(--ink-soft)",
+                    opacity: fixedState.deductions?.homeRent ? 1 : 0.45,
+                  }}
+                >
+                  <strong>{won(annualStat.totalHomeRent)}</strong>
+                </td>
+                <td
+                  className="r"
+                  style={{
+                    opacity: fixedState.deductions?.living ? 1 : 0.45,
+                  }}
+                >
                   <strong>{won(annualStat.totalLedgerExpense)}</strong>
                 </td>
                 <td className={`r ${annualStat.totalProfit >= 0 ? "pos" : "neg"}`}>

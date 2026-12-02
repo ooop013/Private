@@ -1,9 +1,11 @@
 import { useState } from "react";
 import Accounts from "./ledger/Accounts";
 import Transactions from "./ledger/Transactions";
+import FixedExpenses from "./ledger/FixedExpenses";
 
 const SUB_TABS = [
   { key: "transactions", label: "지출내역" },
+  { key: "fixed", label: "고정지출" },
   { key: "accounts", label: "계좌관리" },
 ];
 
@@ -25,6 +27,7 @@ export default function Ledger({ user }) {
       </div>
 
       {sub === "accounts" && <Accounts user={user} />}
+      {sub === "fixed" && <FixedExpenses user={user} />}
       {sub === "transactions" && <Transactions user={user} />}
     </div>
   );

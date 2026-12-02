@@ -3,15 +3,27 @@ import {
   Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import { supabase } from "../lib/supabase";
-import { MonthNav } from "../components/Ui";
+import ProfitDeductionChips from "../components/ProfitDeductionChips";
+import {
+  calculateProfitWithDeductions,
+  getMonthFixedSummary,
+  loadFixedExpenses,
+  readLocalFixedExpenses,
+  saveFixedExpenses,
+} from "../lib/fixedExpenses";
 import {
   daysInMonth, monthRange, num, salePayments, settledPaymentAmount, thisMonth, won,
 } from "../lib/utils";
 
-export default function Dashboard({ user, initialYm, onOpenPending, onOpenDate, onOpenAnnual }) {
+export default function Dashboard({ user, initialYm, onOpenPending, onOpenDate, onOpenAnnual, onOpenFixed }) {
   const [ym, setYm] = useState(initialYm ?? thisMonth());
   const [sales, setSales] = useState([]);
   const [expenses, setExpenses] = useState([]);
+  const [fixedState, setFixedState] = useState(readLocalFixedExpenses);
+
+  useEffect(() => {
+    loadFixedExpenses().then(setFixedState);
+  }, []);
 
   useEffect(() => {
     if (initialYm) setYm(initialYm);
@@ -59,6 +71,16 @@ export default function Dashboard({ user, initialYm, onOpenPending, onOpenDate, 
     const ledgerExpense = sum(ledgerRows.filter((x) => x.entry_type === "expense"), (r) => r.amount);
     const ledgerIncome = sum(ledgerRows.filter((x) => x.entry_type === "income"), (r) => r.amount);
 
+    const fixedSummary = getMonthFixedSummary(fixedState, ym);
+    const profitCalc = calculateProfitWithDeductions({
+      netRevenue,
+      ledgerIncome,
+      material,
+      ledgerExpense,
+      fixedSummary,
+      deductions: fixedState.deductions,
+    });
+
     return {
       gross: cardGross + cashSum,
       cardGross,
@@ -72,9 +94,11 @@ export default function Dashboard({ user, initialYm, onOpenPending, onOpenDate, 
       material,
       ledgerExpense,
       ledgerIncome,
-      profit: netRevenue + ledgerIncome - material - ledgerExpense,
+      fixedSummary,
+      profitCalc,
+      profit: profitCalc.profit,
     };
-  }, [sales, expenses]);
+  }, [sales, expenses, fixedState, ym]);
 
   const daily = useMemo(() => {
     const n = daysInMonth(ym);
@@ -132,10 +156,35 @@ export default function Dashboard({ user, initialYm, onOpenPending, onOpenDate, 
           <div className="value">{won(stat.netRevenue)}</div>
           <div className="sub">결제 기준 {won(stat.gross)}</div>
         </div>
-        <div className="stat-card">
-          <div className="label">순이익 (매출 + 가계부수입 − 재료비 − 가계부지출)</div>
+        <div className="stat-card" style={{ gridColumn: "span 2" }}>
+          <div className="label">
+            {stat.profitCalc.mode === "shop"
+              ? "🏢 이번 달 샵 순이익 (매출 − 재료비 − 가게세 − 공과금)"
+              : stat.profitCalc.mode === "personal"
+              ? "🏠 이번 달 최종 순수익 (가게 + 집세·생활비까지 모두 차감)"
+              : `순이익 (체크 항목 ${stat.profitCalc.activeCount}개 차감)`}
+          </div>
           <div className={`value ${stat.profit >= 0 ? "pos" : "neg"}`}>{won(stat.profit)}</div>
-          <div className="sub">재료비 {won(stat.material)} · 가계부 지출 {won(stat.ledgerExpense)} · 수입 {won(stat.ledgerIncome)}</div>
+          <div className="sub">
+            총매출 {won(stat.netRevenue)} − 총차감 {won(stat.profitCalc.totalDeductions)}
+            {stat.ledgerIncome > 0 ? ` + 기타수입 ${won(stat.ledgerIncome)}` : ""}
+          </div>
+          <ProfitDeductionChips
+            deductions={fixedState.deductions}
+            onChange={async (nextDeductions) => {
+              const nextState = { ...fixedState, deductions: nextDeductions };
+              setFixedState(nextState);
+              await saveFixedExpenses(nextState);
+            }}
+            amounts={{
+              material: stat.material,
+              shopRent: stat.fixedSummary.shopRent,
+              utility: stat.fixedSummary.utility,
+              homeRent: stat.fixedSummary.homeRent,
+              living: stat.ledgerExpense,
+            }}
+            onOpenFixed={onOpenFixed}
+          />
         </div>
         <div className="stat-card">
           <div className="label">카드 수수료</div>
