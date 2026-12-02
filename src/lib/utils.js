@@ -12,6 +12,11 @@ export function thisMonth() {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
 }
 
+// 올해 연도 (숫자)
+export function thisYear() {
+  return new Date().getFullYear();
+}
+
 // 'YYYY-MM' -> { start: 'YYYY-MM-01', end: '다음달-01' }
 export function monthRange(ym) {
   const [y, m] = ym.split("-").map(Number);

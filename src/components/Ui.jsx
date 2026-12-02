@@ -41,3 +41,14 @@ export function DayNav({ date, onChange }) {
     </div>
   );
 }
+
+export function YearNav({ year, onChange }) {
+  return (
+    <div className="month-nav">
+      <button type="button" onClick={() => onChange(year - 1)} aria-label="이전 해">‹</button>
+      <span className="ym">{year}년</span>
+      <button type="button" onClick={() => onChange(year + 1)} aria-label="다음 해">›</button>
+    </div>
+  );
+}
+

@@ -8,10 +8,14 @@ import {
   daysInMonth, monthRange, num, salePayments, settledPaymentAmount, thisMonth, won,
 } from "../lib/utils";
 
-export default function Dashboard({ onOpenPending, onOpenDate }) {
-  const [ym, setYm] = useState(thisMonth());
+export default function Dashboard({ user, initialYm, onOpenPending, onOpenDate, onOpenAnnual }) {
+  const [ym, setYm] = useState(initialYm ?? thisMonth());
   const [sales, setSales] = useState([]);
   const [expenses, setExpenses] = useState([]);
+
+  useEffect(() => {
+    if (initialYm) setYm(initialYm);
+  }, [initialYm]);
 
   const load = useCallback(async () => {
     const { start, end } = monthRange(ym);
@@ -112,7 +116,14 @@ export default function Dashboard({ onOpenPending, onOpenDate }) {
     <div className="page">
       <div className="page-head">
         <h1 className="page-title">홈</h1>
-        <MonthNav ym={ym} onChange={setYm} />
+        <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", marginLeft: "auto" }}>
+          {onOpenAnnual && (
+            <button className="btn sm" type="button" onClick={onOpenAnnual}>
+              올 한 해 연간정산 보기 →
+            </button>
+          )}
+          <MonthNav ym={ym} onChange={setYm} />
+        </div>
       </div>
 
       <div className="stat-grid">

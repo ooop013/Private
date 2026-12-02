@@ -10,6 +10,7 @@ import Materials from "./pages/Materials";
 import Ledger from "./pages/Ledger";
 import Quote from "./pages/Quote";
 import Visits from "./pages/Visits";
+import Annual from "./pages/Annual";
 
 const TABS = [
   { key: "home", label: "홈" },
@@ -18,12 +19,14 @@ const TABS = [
   { key: "ledger", label: "가계부" },
   { key: "quote", label: "견적" },
   { key: "visits", label: "방문예정" },
+  { key: "annual", label: "연간정산" },
 ];
 
 export default function App() {
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState("home");
+  const [homeYm, setHomeYm] = useState(null);
   const [salesRequest, setSalesRequest] = useState(null);
   const [access, setAccess] = useState(null); // null=확인 전, {state, role, setup}
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -139,6 +142,7 @@ export default function App() {
       {tab === "home" && (
         <Dashboard
           user={user}
+          initialYm={homeYm}
           onOpenPending={(pendingDate) => {
             setSalesRequest({ key: Date.now(), date: pendingDate, filter: "pending" });
             setTab("sales");
@@ -147,6 +151,7 @@ export default function App() {
             setSalesRequest({ key: Date.now(), date: selectedDate, filter: "all" });
             setTab("sales");
           }}
+          onOpenAnnual={() => setTab("annual")}
         />
       )}
       {tab === "sales" && (
@@ -162,6 +167,14 @@ export default function App() {
       {tab === "ledger" && <Ledger user={user} />}
       {tab === "quote" && <Quote user={user} />}
       {tab === "visits" && <Visits user={user} />}
+      {tab === "annual" && (
+        <Annual
+          onSelectMonth={(targetYm) => {
+            setHomeYm(targetYm);
+            setTab("home");
+          }}
+        />
+      )}
 
       {inviteOpen && (
         <InviteManager
