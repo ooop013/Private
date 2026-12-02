@@ -151,13 +151,13 @@ export default function Dashboard({ user, initialYm, onOpenPending, onOpenDate, 
         </div>
       </div>
 
-      <div className="stat-grid">
+      <div className="stat-grid stat-grid-4">
         <div className="stat-card">
           <div className="label">{ym} 총매출 (수수료 제외 정산 기준)</div>
           <div className="value">{won(stat.netRevenue)}</div>
           <div className="sub">결제 기준 {won(stat.gross)}</div>
         </div>
-        <div className="stat-card" style={{ gridColumn: "span 2" }}>
+        <div className="stat-card">
           <div className="label">
             {stat.profitCalc.mode === "shop"
               ? "🏢 이번 달 샵 순이익 (매출 − 재료비 − 가게세 − 공과금)"
@@ -170,22 +170,6 @@ export default function Dashboard({ user, initialYm, onOpenPending, onOpenDate, 
             총매출 {won(stat.netRevenue)} − 총차감 {won(stat.profitCalc.totalDeductions)}
             {stat.ledgerIncome > 0 ? ` + 기타수입 ${won(stat.ledgerIncome)}` : ""}
           </div>
-          <ProfitDeductionChips
-            deductions={fixedState.deductions}
-            onChange={async (nextDeductions) => {
-              const nextState = { ...fixedState, deductions: nextDeductions };
-              setFixedState(nextState);
-              await saveFixedExpenses(nextState);
-            }}
-            amounts={{
-              material: stat.material,
-              shopRent: stat.fixedSummary.shopRent,
-              utility: stat.fixedSummary.utility,
-              homeRent: stat.fixedSummary.homeRent,
-              living: stat.ledgerExpense,
-            }}
-            onOpenFixed={onOpenFixed}
-          />
         </div>
         <div className="stat-card">
           <div className="label">카드 수수료</div>
@@ -209,6 +193,23 @@ export default function Dashboard({ user, initialYm, onOpenPending, onOpenDate, 
           <div className="sub">{won(stat.pendingAmt)} · 매출관리 탭에서 정산액 입력</div>
         </div>
       </div>
+
+      <ProfitDeductionChips
+        deductions={fixedState.deductions}
+        onChange={async (nextDeductions) => {
+          const nextState = { ...fixedState, deductions: nextDeductions };
+          setFixedState(nextState);
+          await saveFixedExpenses(nextState);
+        }}
+        amounts={{
+          material: stat.material,
+          shopRent: stat.fixedSummary.shopRent,
+          utility: stat.fixedSummary.utility,
+          homeRent: stat.fixedSummary.homeRent,
+          living: stat.ledgerExpense,
+        }}
+        onOpenFixed={onOpenFixed}
+      />
 
       <div className="panel">
         <h3>{ym} 캘린더</h3>

@@ -264,7 +264,7 @@ export default function Annual({ onSelectMonth, onOpenFixed }) {
         </div>
       </div>
 
-      <div className="stat-grid">
+      <div className="stat-grid stat-grid-4">
         <div className="stat-card">
           <div className="label">{year}년 총매출 (수수료 제외 정산 기준)</div>
           <div className="value">{won(annualStat.totalNetRevenue)}</div>
@@ -272,7 +272,7 @@ export default function Annual({ onSelectMonth, onOpenFixed }) {
             결제 기준 {won(annualStat.totalGrossRevenue)} · 카드 수수료 -{won(annualStat.totalFee)}
           </div>
         </div>
-        <div className="stat-card" style={{ gridColumn: "span 2" }}>
+        <div className="stat-card">
           <div className="label">
             {annualStat.mode === "shop"
               ? `🏢 ${year}년 샵 순이익 (매출 − 재료비 − 가게세 − 공과금)`
@@ -287,22 +287,6 @@ export default function Annual({ onSelectMonth, onOpenFixed }) {
             총매출 {won(annualStat.totalNetRevenue)} − 총차감 {won(annualStat.totalDeductions)}
             {annualStat.totalLedgerIncome > 0 ? ` + 기타수입 ${won(annualStat.totalLedgerIncome)}` : ""}
           </div>
-          <ProfitDeductionChips
-            deductions={fixedState.deductions}
-            onChange={async (nextDeductions) => {
-              const nextState = { ...fixedState, deductions: nextDeductions };
-              setFixedState(nextState);
-              await saveFixedExpenses(nextState);
-            }}
-            amounts={{
-              material: annualStat.totalMaterial,
-              shopRent: annualStat.totalShopRent,
-              utility: annualStat.totalUtility,
-              homeRent: annualStat.totalHomeRent,
-              living: annualStat.totalLedgerExpense,
-            }}
-            onOpenFixed={onOpenFixed}
-          />
         </div>
         <div className="stat-card">
           <div className="label">카드 · 현금 결제 비율</div>
@@ -321,6 +305,23 @@ export default function Annual({ onSelectMonth, onOpenFixed }) {
           </div>
         </div>
       </div>
+
+      <ProfitDeductionChips
+        deductions={fixedState.deductions}
+        onChange={async (nextDeductions) => {
+          const nextState = { ...fixedState, deductions: nextDeductions };
+          setFixedState(nextState);
+          await saveFixedExpenses(nextState);
+        }}
+        amounts={{
+          material: annualStat.totalMaterial,
+          shopRent: annualStat.totalShopRent,
+          utility: annualStat.totalUtility,
+          homeRent: annualStat.totalHomeRent,
+          living: annualStat.totalLedgerExpense,
+        }}
+        onOpenFixed={onOpenFixed}
+      />
 
       <div className="panel">
         <h3>월별 매출 & 재료비 추이</h3>

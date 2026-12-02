@@ -103,14 +103,15 @@ h1, h2, h3, h4, .brand, .page-title, .stat-card .value, .summary-total {
   background: var(--paper);
   border-bottom: 2px solid var(--line);
   box-shadow: 0 3px 0 rgba(29, 26, 22, 0.12);
-  padding: 0 24px;
+  padding: 0 18px;
   display: flex;
   align-items: center;
-  gap: 26px;
+  gap: 16px;
   height: 62px;
   position: sticky;
   top: 0;
   z-index: 10;
+  min-width: 0;
 }
 .app-header::before {
   content: "● ● ●";
@@ -145,19 +146,28 @@ h1, h2, h3, h4, .brand, .page-title, .stat-card .value, .summary-total {
   padding-left: 8px;
 }
 
-.tabs { display: flex; gap: 6px; height: 100%; align-items: flex-end; padding-bottom: 0; }
+.tabs {
+  display: flex;
+  gap: 6px;
+  height: 100%;
+  align-items: flex-end;
+  padding-bottom: 0;
+  flex: 0 1 auto;
+  min-width: 0;
+}
 .tab {
   border: 2px solid transparent;
   border-bottom: none;
   background: none;
   cursor: pointer;
-  padding: 7px 13px 8px;
+  padding: 7px 11px 8px;
   margin-bottom: 0;
   color: var(--ink-soft);
   font-weight: 400;
   font-size: 13.5px;
   line-height: 1.2;
   white-space: nowrap;
+  flex: 0 0 auto;
 }
 .tab:hover { color: var(--ink); background: var(--paper-2); border-color: var(--ink-faint); border-bottom: none; }
 .tab.active {
@@ -176,8 +186,9 @@ h1, h2, h3, h4, .brand, .page-title, .stat-card .value, .summary-total {
   gap: 8px;
   color: var(--ink-soft);
   font-size: 12px;
+  flex: 0 0 auto;
 }
-.header-right span { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.header-right span { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .page { max-width: 1120px; margin: 0 auto; padding: 26px 24px 56px; }
 
@@ -246,6 +257,11 @@ h1, h2, h3, h4, .brand, .page-title, .stat-card .value, .summary-total {
 
 /* ── 통계 카드 (깔끔한 KPI) ───────────── */
 .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 20px; }
+/* KPI 4장짜리 화면은 데스크톱에서 항상 한 줄 4칸 (3+1로 하나만 떨어지는 일 방지) */
+.stat-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 940px) {
+  .stat-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .stat-card {
   background: var(--paper);
   border: 2px solid var(--line);
@@ -293,6 +309,35 @@ h1, h2, h3, h4, .brand, .page-title, .stat-card .value, .summary-total {
 }
 .stat-card.clickable:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
 .stat-card.clickable .label::before { background: var(--amber); }
+
+/* ── 순이익 차감 기준 바 (KPI 카드 아래 전체 폭) ─────── */
+.profit-deduction-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  background: var(--paper-2);
+  border: 2px solid var(--line);
+  box-shadow: var(--shadow-sm);
+  padding: 8px 12px 9px;
+  margin-bottom: 20px;
+}
+.stat-grid:has(+ .profit-deduction-bar) { margin-bottom: 10px; }
+.pdb-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.pdb-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  margin-right: 2px;
+  white-space: nowrap;
+}
+.pdb-settings {
+  margin-left: auto;
+  padding: 2px 7px;
+  font-size: 11px;
+  min-height: 26px;
+  color: var(--ink-soft);
+}
+.pdb-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 
 /* ── 패널 (레트로 창) ────────────────── */
 .panel {
@@ -1038,6 +1083,41 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 26px;
 }
 
 /* ── 모바일 ───────────────────────────── */
+/* 데스크톱 창을 좁혀도 머리말이 화면 밖으로 넘치지 않게 단계적으로 접는다. */
+@media (max-width: 1200px) {
+  .header-right span { display: none; }
+}
+@media (max-width: 1000px) {
+  .brand small { display: none; }
+}
+@media (max-width: 940px) {
+  .app-header {
+    height: auto;
+    min-height: 58px;
+    padding: 8px 14px 0;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 6px 10px;
+    overflow: visible;
+  }
+  .app-header::before { display: none; }
+  .brand { grid-column: 1; grid-row: 1; align-self: center; font-size: 15px; }
+  .brand small, .header-right span { display: none; }
+  .header-right { grid-column: 2; grid-row: 1; margin: 0; gap: 6px; }
+  .header-right .btn { min-height: 34px; }
+  .tabs {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    width: 100%;
+    height: 42px;
+    gap: 4px;
+    padding-bottom: 0;
+    align-items: stretch;
+  }
+  .tab { flex: 0 0 auto; min-width: max-content; padding: 0 11px; white-space: nowrap; border-bottom: none; }
+  .tab.active { margin-bottom: 0; border-bottom: 2px solid var(--paper); }
+}
+
 @media (max-width: 620px) {
   body { padding-bottom: env(safe-area-inset-bottom); font-size: 14px; }
   .app-header {
@@ -1082,6 +1162,9 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 26px;
   .stat-card .value { font-size: clamp(15px, 4.6vw, 20px); }
   .stat-card .sub { line-height: 1.45; font-size: 10.5px; }
   .stat-card .label { font-size: 10.5px; }
+  .profit-deduction-bar { padding: 7px 9px 8px; margin-bottom: 14px; }
+  .pdb-title { font-size: 10.5px; }
+  .pdb-chips { gap: 4px; }
   .panel { --pad: 13px; overflow-x: auto; box-shadow: 3px 3px 0 var(--ink); }
   .panel > h3 { font-size: 11.5px; padding: 8px 11px; }
   .table { min-width: 720px; }

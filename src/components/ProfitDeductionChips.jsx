@@ -1,11 +1,12 @@
 import { won } from "../lib/utils";
 
+// 순이익에서 무엇을 뺄지 고르는 바.
+// KPI 카드 안에 넣으면 4번째 카드가 다음 줄로 밀리므로, 카드 아래 전체 폭 바에 둔다.
 export default function ProfitDeductionChips({
   deductions,
   onChange,
   amounts = {},
   onOpenFixed,
-  compact = false,
 }) {
   const {
     material = 0,
@@ -57,66 +58,36 @@ export default function ProfitDeductionChips({
     deductions.living;
 
   return (
-    <div
-      className="profit-deduction-panel"
-      style={{
-        marginTop: "10px",
-        paddingTop: "9px",
-        borderTop: "1px dashed #c9bfa9",
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          flexWrap: "wrap",
-          gap: "6px",
-          marginBottom: "7px",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-          <span style={{ fontSize: "11px", fontWeight: 700, color: "var(--ink-soft)" }}>
-            순이익 차감 기준:
-          </span>
-          <button
-            type="button"
-            className={`chip sm ${isShop ? "on" : ""}`}
-            style={{ cursor: "pointer" }}
-            onClick={() => setPreset("shop")}
-            title="재료비 + 가게세 + 샵공과금만 차감"
-          >
-            🏢 샵 순이익
-          </button>
-          <button
-            type="button"
-            className={`chip sm ${isPersonal ? "on" : ""}`}
-            style={{ cursor: "pointer" }}
-            onClick={() => setPreset("personal")}
-            title="집월세 + 생활비까지 모두 차감한 최종 통장 잔액"
-          >
-            🏠 최종 순수익
-          </button>
-        </div>
+    <div className="profit-deduction-bar">
+      <div className="pdb-head">
+        <span className="pdb-title">순이익 차감 기준</span>
+        <button
+          type="button"
+          className={`chip sm ${isShop ? "on" : ""}`}
+          style={{ cursor: "pointer" }}
+          onClick={() => setPreset("shop")}
+          title="재료비 + 가게세 + 샵공과금만 차감"
+        >
+          🏢 샵 순이익
+        </button>
+        <button
+          type="button"
+          className={`chip sm ${isPersonal ? "on" : ""}`}
+          style={{ cursor: "pointer" }}
+          onClick={() => setPreset("personal")}
+          title="집월세 + 생활비까지 모두 차감한 최종 통장 잔액"
+        >
+          🏠 최종 순수익
+        </button>
 
         {onOpenFixed && (
-          <button
-            type="button"
-            className="btn sm"
-            style={{
-              padding: "2px 7px",
-              fontSize: "11px",
-              minHeight: "26px",
-              color: "var(--ink-soft)",
-            }}
-            onClick={onOpenFixed}
-          >
+          <button type="button" className="btn sm pdb-settings" onClick={onOpenFixed}>
             월세·공과금 설정 ⚙️
           </button>
         )}
       </div>
 
-      <div style={{ display: "flex", flexWrap: "wrap", gap: "5px", alignItems: "center" }}>
+      <div className="pdb-chips">
         <button
           type="button"
           className={`chip sm ${deductions.material ? "on" : ""}`}
