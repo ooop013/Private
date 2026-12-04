@@ -69,16 +69,14 @@ export function normalizeVoucher(raw) {
 const sortItems = (items) =>
   items.sort((a, b) => (a.date === b.date ? b.createdAt - a.createdAt : b.date.localeCompare(a.date)));
 
-const INDEX_NAME = "vouchers.json";
+// 목록 파일 이름은 올릴 때마다 새로 만든다. 같은 이름을 덮어쓰려면 Storage의 UPDATE 권한이
+// 필요한데(현재 열려 있지 않음), 새 이름으로 올리면 INSERT 권한만으로 저장된다.
+const INDEX_PREFIX = "vouchers";
 const indexCache = new Map(); // userId -> { items, years, updatedAt }
 
 async function currentUserId() {
   const { data } = await supabase.auth.getUser();
   return data?.user?.id ?? null;
-}
-
-function indexPath(userId) {
-  return `${userId}/${INDEX_NAME}`;
 }
 
 function stateFromJson(raw) {
@@ -116,7 +114,20 @@ export function subscribeVouchers(fn) {
   return () => listeners.delete(fn);
 }
 
-// 서버(vouchers.json)에서 목록을 읽는다. 파일이 없으면 빈 목록.
+// 서버 목록 파일 중 가장 최근 것을 찾는다.
+async function newestIndex(userId) {
+  const { data, error } = await supabase.storage.from(VOUCHER_BUCKET).list(userId, {
+    limit: 100,
+    search: INDEX_PREFIX,
+  });
+  if (error || !data) return null;
+  const files = data
+    .filter((f) => f.name === `${INDEX_PREFIX}.json` || f.name.startsWith(`${INDEX_PREFIX}-`))
+    .sort((a, b) => new Date(b.updated_at || b.created_at || 0) - new Date(a.updated_at || a.created_at || 0));
+  return files[0]?.name ?? null;
+}
+
+// 서버에서 목록을 읽는다. 파일이 없으면 빈 목록.
 export async function loadVouchers() {
   const userId = await currentUserId();
   if (!userId) return cache;
@@ -127,14 +138,14 @@ export async function loadVouchers() {
   if (hit && Date.now() - hit.at < 10000) return setCache(hit.state);
 
   try {
-    const { data, error } = await supabase.storage.from(VOUCHER_BUCKET).download(indexPath(userId));
-    if (error || !data) {
-      // 아직 한 번도 저장한 적이 없으면 오류가 아니라 빈 보관함이다.
+    const name = await newestIndex(userId);
+    if (!name) {
       indexCache.set(userId, { at: Date.now(), state: emptyVoucherState() });
       return setCache(emptyVoucherState());
     }
-    const text = await data.text();
-    const state = stateFromJson(JSON.parse(text));
+    const { data, error } = await supabase.storage.from(VOUCHER_BUCKET).download(`${userId}/${name}`);
+    if (error || !data) return cache;
+    const state = stateFromJson(JSON.parse(await data.text()));
     indexCache.set(userId, { at: Date.now(), state });
     return setCache(state);
   } catch {
@@ -144,12 +155,20 @@ export async function loadVouchers() {
 
 async function writeIndex(userId, state) {
   const payload = { ...state, updatedAt: Date.now() };
+  const name = `${INDEX_PREFIX}-${Date.now()}.json`;
   const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
   const { error } = await supabase.storage
     .from(VOUCHER_BUCKET)
-    .upload(indexPath(userId), blob, { contentType: "application/json", upsert: true });
+    .upload(`${userId}/${name}`, blob, { contentType: "application/json", upsert: false });
   if (error) throw new Error("목록 저장 실패: " + error.message);
   indexCache.set(userId, { at: Date.now(), state: payload });
+  // 예전 목록 파일은 정리한다(권한이 없어 실패해도 그냥 둔다).
+  try {
+    const prev = await newestIndex(userId);
+    if (prev && prev !== name) await supabase.storage.from(VOUCHER_BUCKET).remove([`${userId}/${prev}`]);
+  } catch {
+    // 정리 실패는 무시
+  }
   return payload;
 }
 

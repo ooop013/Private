@@ -61,7 +61,7 @@ export function VoucherViewer({
     <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose?.()}>
       <div className="w95-window w95-viewer" role="dialog" aria-label="증빙 크게 보기">
         <div className="w95-titlebar">
-          <span className="w95-title">🖼 {title || cur?.label || "증빙"}</span>
+          <span className="w95-title">🖼 {cur?.label || title || "증빙"}</span>
           <div className="w95-titlebar-btns">
             <button type="button" aria-label="닫기" onClick={onClose}>✕</button>
           </div>

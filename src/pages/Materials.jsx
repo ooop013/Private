@@ -44,7 +44,7 @@ export default function Materials({ user, onOpenVouchers }) {
   const proofCount = (row) =>
     (row?.receipt_path ? 1 : 0) + linkedProofs(row).length;
 
-  // 📎 버튼을 누르면 그 항목에 연결된 캐처(기존 영수증 + 증빙보관함 사진)를 모아 크게 보여 준다.
+  // 📎 버튼을 누르면 그 항목에 연결된 캡처(기존 영수증 + 증빙보관함 사진)를 모아 크게 보여 준다.
   async function openProof(row) {
     const rows = linkedProofs(row);
     const paths = [];
@@ -399,7 +399,7 @@ export default function Materials({ user, onOpenVouchers }) {
         </Modal>
       )}
 
-      {/* 📎 증빙 창 — 이 재료비 항목에 연결된 캐처 모아 보기 */}
+      {/* 📎 증빙 창 — 이 재료비 항목에 연결된 캡처 모아 보기 */}
       {proof && (
         <div className="overlay" onClick={(e) => e.target === e.currentTarget && setProof(null)}>
           <div className="w95-window w95-editor" role="dialog" aria-label="이 항목의 증빙">
@@ -420,7 +420,7 @@ export default function Materials({ user, onOpenVouchers }) {
                 <div className="w95-empty">
                   연결된 증빙이 없습니다.
                   <br />
-                  현금 결제로 영수증이 없어도 이체내역·DM·거래명세서 캐처를 올려 두면 됩니다.
+                  현금 결제로 영수증이 없어도 이체내역·DM·거래명세서 캡처를 올려 두면 됩니다.
                 </div>
               )}
 
@@ -530,7 +530,7 @@ export default function Materials({ user, onOpenVouchers }) {
                   setProof(null);
                 }}
               >
-                ＋ 캐처 추가
+                ＋ 캡처 추가
               </button>
             </div>
           </div>
