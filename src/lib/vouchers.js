@@ -3,11 +3,12 @@
 // 재료비(expenses) 한 건에는 영수증 사진이 1장만 붙는 구조라,
 // 세무 확인용 캡처(이체내역·DM·거래명세서)를 여러 장 붙이려면 별도 목록이 필요하다.
 //
-// 저장 위치는 이미 RLS가 열려 있는 `expenses` 테이블을 그대로 쓴다(kind = 'voucher').
-// - 새 테이블·버킷을 만들려면 관리자 SQL이 필요하고, user_metadata에 목록을 쌓으면
-//   로그인 토큰(JWT)이 커져 사진 업로드가 막힌다. 그래서 행으로 저장한다.
-// - 재료비 화면·연간정산·가계부는 모두 kind로 걸러 읽으므로 이 행들은 계산에 섞이지 않는다.
-// - 사진 원본은 기존 `receipts` 버킷(`{user_id}/파일`)에 올린다.
+// 저장 위치(관리자 SQL 없이, 토큰도 키우지 않는 방법):
+// - 사진 원본: 기존 `receipts` 버킷 `{user_id}/파일`
+// - 목록(날짜·제목·메모·금액·연결 항목·사진 경로): 같은 버킷의 `{user_id}/vouchers.json` 한 파일
+//   (expenses 테이블은 kind CHECK 제약 때문에 새 종류를 넣을 수 없고,
+//    user_metadata에 쌓으면 로그인 토큰이 커져 사진 업로드가 막힌다.)
+// 폰에서 올린 증빙이 PC에서도 보이는 것은 이 파일이 서버에 있기 때문이다.
 //
 // voucher = {
 //   id, date: "YYYY-MM-DD", title, memo, amount: number|null,
@@ -19,11 +20,9 @@
 import { supabase, SUPABASE_URL } from "./supabase";
 import { syncQuotePrefs } from "../pages/quote/quotePrefsRemote";
 
-export const VOUCHER_KIND = "voucher";
 export const VOUCHER_BUCKET = "receipts";
 
 const MAX_FILES = 30;
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function emptyVoucherState() {
   return { v: 1, items: [], years: [], updatedAt: 0 };
@@ -70,55 +69,30 @@ export function normalizeVoucher(raw) {
 const sortItems = (items) =>
   items.sort((a, b) => (a.date === b.date ? b.createdAt - a.createdAt : b.date.localeCompare(a.date)));
 
-// ── DB 행 ↔ 화면 값 ───────────────────────────────────────────
-// 메모 칸에 JSON({ m: 메모, l: 사진들, e: 연결 항목, na: 금액 미상 })을 담는다.
-function rowToVoucher(row) {
-  let meta = {};
-  let plainMemo = "";
-  const raw = row.memo ?? "";
-  if (raw.trim().startsWith("{")) {
-    try {
-      meta = JSON.parse(raw) || {};
-    } catch {
-      meta = {};
-    }
-  } else {
-    plainMemo = raw;
-  }
-  const files = (Array.isArray(meta.l) ? meta.l : []).map(normalizeFile).filter(Boolean);
-  const createdAt = row.created_at ? new Date(row.created_at).getTime() : Date.now();
-  return {
-    id: row.id,
-    date: row.expense_date,
-    title: row.category || "",
-    memo: typeof meta.m === "string" ? meta.m : plainMemo,
-    amount: meta.na ? null : row.amount == null ? null : Number(row.amount),
-    expenseId: meta.e || null,
-    files,
-    createdAt,
-    updatedAt: createdAt,
-  };
+const INDEX_NAME = "vouchers.json";
+const indexCache = new Map(); // userId -> { items, years, updatedAt }
+
+async function currentUserId() {
+  const { data } = await supabase.auth.getUser();
+  return data?.user?.id ?? null;
 }
 
-function voucherToRow(v, userId) {
-  return {
-    user_id: userId,
-    expense_date: v.date,
-    // amount는 not null이라 ‘모르면 0’으로 두고, 미상 여부는 메모(na)에 남긴다.
-    amount: v.amount == null ? 0 : Number(v.amount),
-    category: (v.title || "증빙").slice(0, 200),
-    memo: JSON.stringify({
-      m: v.memo || "",
-      l: v.files,
-      e: v.expenseId || null,
-      na: v.amount == null ? 1 : 0,
-    }),
-    kind: VOUCHER_KIND,
-  };
+function indexPath(userId) {
+  return `${userId}/${INDEX_NAME}`;
+}
+
+function stateFromJson(raw) {
+  if (!raw || typeof raw !== "object") return emptyVoucherState();
+  const items = (Array.isArray(raw.items) ? raw.items : []).map(normalizeVoucher).filter(Boolean);
+  const years = (Array.isArray(raw.years) ? raw.years : [])
+    .map(Number)
+    .filter((y) => Number.isInteger(y) && y > 1990 && y < 2200);
+  return { v: 1, items: sortItems(items), years: [...new Set(years)].sort(), updatedAt: Number(raw.updatedAt) || 0 };
 }
 
 // ── 구독(화면 여러 곳이 같은 목록을 본다) ──────────────────────
 let cache = emptyVoucherState();
+let cacheUser = null;
 const listeners = new Set();
 
 export function getVouchers() {
@@ -126,7 +100,7 @@ export function getVouchers() {
 }
 
 function setCache(state) {
-  cache = { ...state, items: sortItems([...state.items]) };
+  cache = { ...state, items: sortItems([...(state.items || [])]) };
   listeners.forEach((fn) => {
     try {
       fn(cache);
@@ -142,73 +116,57 @@ export function subscribeVouchers(fn) {
   return () => listeners.delete(fn);
 }
 
+// 서버(vouchers.json)에서 목록을 읽는다. 파일이 없으면 빈 목록.
 export async function loadVouchers() {
-  const { data, error } = await supabase
-    .from("expenses")
-    .select("id,expense_date,amount,category,memo,created_at")
-    .eq("kind", VOUCHER_KIND)
-    .order("expense_date", { ascending: false })
-    .order("created_at", { ascending: false });
-  if (error) return cache;
-  return setCache({
-    v: 1,
-    items: (data ?? []).map(rowToVoucher).filter((v) => v.date),
-    years: [],
-    updatedAt: Date.now(),
-  });
+  const userId = await currentUserId();
+  if (!userId) return cache;
+  cacheUser = userId;
+
+  // 같은 화면에서 여러 번 불러도 한 번만 내려받는다(10초 캐시).
+  const hit = indexCache.get(userId);
+  if (hit && Date.now() - hit.at < 10000) return setCache(hit.state);
+
+  try {
+    const { data, error } = await supabase.storage.from(VOUCHER_BUCKET).download(indexPath(userId));
+    if (error || !data) {
+      // 아직 한 번도 저장한 적이 없으면 오류가 아니라 빈 보관함이다.
+      indexCache.set(userId, { at: Date.now(), state: emptyVoucherState() });
+      return setCache(emptyVoucherState());
+    }
+    const text = await data.text();
+    const state = stateFromJson(JSON.parse(text));
+    indexCache.set(userId, { at: Date.now(), state });
+    return setCache(state);
+  } catch {
+    return cache;
+  }
 }
 
-// 화면의 변경을 DB에 반영한다(새 증빙·수정·삭제를 한꺼번에).
+async function writeIndex(userId, state) {
+  const payload = { ...state, updatedAt: Date.now() };
+  const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
+  const { error } = await supabase.storage
+    .from(VOUCHER_BUCKET)
+    .upload(indexPath(userId), blob, { contentType: "application/json", upsert: true });
+  if (error) throw new Error("목록 저장 실패: " + error.message);
+  indexCache.set(userId, { at: Date.now(), state: payload });
+  return payload;
+}
+
+// 화면의 변경(새 증빙·수정·삭제)을 서버 목록에 반영한다.
 export async function updateVouchers(mutator) {
   const prev = cache;
   const draft = JSON.parse(JSON.stringify(prev));
   const next = mutator(draft) || draft;
   try {
-    let userId = null;
-    const { data: userData } = await supabase.auth.getUser();
-    userId = userData?.user?.id ?? null;
+    const userId = cacheUser || (await currentUserId());
     if (!userId) throw new Error("로그인이 필요합니다.");
-
-    const prevById = new Map(prev.items.map((v) => [v.id, v]));
-    const nextIds = new Set(next.items.map((v) => v.id));
-
-    const removed = prev.items.filter((v) => !nextIds.has(v.id) && UUID_RE.test(v.id));
-    if (removed.length) {
-      const { error } = await supabase
-        .from("expenses")
-        .delete()
-        .in("id", removed.map((v) => v.id));
-      if (error) throw error;
-    }
-
-    const updated = [];
-    for (const v of next.items) {
-      const before = prevById.get(v.id);
-      if (!before || !UUID_RE.test(v.id)) continue;
-      if (JSON.stringify(before) === JSON.stringify(v)) continue;
-      const { error } = await supabase.from("expenses").update(voucherToRow(v, userId)).eq("id", v.id);
-      if (error) throw error;
-      updated.push(v.id);
-    }
-
-    const inserted = next.items.filter((v) => !prevById.has(v.id));
-    const saved = [];
-    for (const v of inserted) {
-      const { data, error } = await supabase
-        .from("expenses")
-        .insert(voucherToRow(v, userId))
-        .select("id,expense_date,amount,category,memo,created_at")
-        .single();
-      if (error) throw error;
-      saved.push(rowToVoucher(data));
-    }
-
-    // 새로 넣은 증빙은 DB가 준 id로 바꿔 목록을 다시 만든다.
-    const savedByKey = new Map(inserted.map((v, i) => [v, saved[i]]));
-    const items = next.items.map((v) => (savedByKey.has(v) ? savedByKey.get(v) : v));
-    const state = setCache({ ...next, items });
+    const ready = await ensureUploadableSession();
+    if (!ready) throw new Error("계정 설정(견적 설정)이 커서 저장이 막혔습니다. 견적 탭을 한 번 열었다가 다시 시도해 주세요.");
+    const state = setCache(await writeIndex(userId, next));
     return { state, error: null };
   } catch (e) {
+    setCache(prev);
     return { state: prev, error: e?.message || "저장하지 못했습니다." };
   }
 }
