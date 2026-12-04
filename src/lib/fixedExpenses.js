@@ -8,6 +8,43 @@ export const DEFAULT_FIXED_ITEMS = [
   { id: "fixed-home-rent", name: "집월세", amount: 504000, category: "personal", enabled: true },
 ];
 
+// 가게세는 계약 변경으로 달마다 금액이 다르다.
+// 규칙(기간)으로 기본값을 잡고, 특정 월만 따로 고칠 수 있다(shopRentByMonth).
+export const DEFAULT_SHOP_RENT_PERIODS = [
+  { from: "2025-01", to: "2026-03", amount: 990000, label: "2025-01~2026-03" },
+  { from: "2026-04", to: "2026-05", amount: 902000, label: "2026-04~2026-05" },
+  { from: "2026-06", to: "", amount: 770000, label: "2026-06~" },
+];
+
+function normalizePeriods(raw) {
+  const fallback = () => DEFAULT_SHOP_RENT_PERIODS.map((p) => ({ ...p }));
+  if (!Array.isArray(raw) || raw.length === 0) return fallback();
+  const periods = raw
+    .filter((p) => p && /^\d{4}-\d{2}$/.test(String(p.from || "")))
+    .map((p) => {
+      const to = /^\d{4}-\d{2}$/.test(String(p.to || "")) ? String(p.to) : "";
+      return {
+        from: String(p.from),
+        to,
+        amount: Math.max(0, Math.round(Number(p.amount) || 0)),
+        label: typeof p.label === "string" && p.label ? p.label : to ? `${p.from}~${to}` : `${p.from}~`,
+      };
+    })
+    .sort((a, b) => a.from.localeCompare(b.from));
+  return periods.length > 0 ? periods : fallback();
+}
+
+function normalizeRentByMonth(raw) {
+  const out = {};
+  if (!raw || typeof raw !== "object") return out;
+  for (const [ym, val] of Object.entries(raw)) {
+    if (!/^\d{4}-\d{2}$/.test(ym)) continue;
+    const amount = Math.round(Number(val));
+    if (Number.isFinite(amount) && amount >= 0) out[ym] = amount;
+  }
+  return out;
+}
+
 export const DEFAULT_DEDUCTION_PREFS = {
   material: true,       // 재료비
   shopRent: true,       // 가게세
@@ -20,6 +57,8 @@ export function defaultFixedState() {
   return {
     items: DEFAULT_FIXED_ITEMS.map((item) => ({ ...item })),
     utilities: {},
+    shopRentPeriods: DEFAULT_SHOP_RENT_PERIODS.map((p) => ({ ...p })),
+    shopRentByMonth: {},
     deductions: { ...DEFAULT_DEDUCTION_PREFS },
     updatedAt: 0,
   };
@@ -71,9 +110,32 @@ function normalizeState(raw) {
   return {
     items,
     utilities,
+    shopRentPeriods: normalizePeriods(raw.shopRentPeriods),
+    shopRentByMonth: normalizeRentByMonth(raw.shopRentByMonth),
     deductions,
     updatedAt: Number(raw.updatedAt) || 0,
   };
+}
+
+// 해당 월에 실제로 적용되는 가게세 금액과 근거(월 지정 / 기간 규칙 / 기본값)
+export function getShopRentForMonth(state, ym) {
+  const safe = normalizeState(state);
+  const item = safe.items.find((i) => i.id === "fixed-shop-rent" || i.name.includes("가게세"));
+  const baseAmount = Number(item?.amount || 0);
+
+  const monthOverride = safe.shopRentByMonth?.[ym];
+  if (monthOverride != null) {
+    return { amount: monthOverride, source: "month", period: null, baseAmount };
+  }
+
+  const period = (safe.shopRentPeriods || []).find(
+    (p) => ym >= p.from && (!p.to || ym <= p.to)
+  );
+  if (period) {
+    return { amount: Number(period.amount || 0), source: "period", period, baseAmount };
+  }
+
+  return { amount: baseAmount, source: "item", period: null, baseAmount };
 }
 
 export function readLocalFixedExpenses() {
@@ -146,7 +208,8 @@ export function getMonthFixedSummary(state, ym) {
   const shopRentItem = safe.items.find((i) => i.id === "fixed-shop-rent" || i.name.includes("가게세"));
   const homeRentItem = safe.items.find((i) => i.id === "fixed-home-rent" || i.name.includes("집월세") || i.name.includes("집세"));
 
-  const shopRent = shopRentItem && shopRentItem.enabled ? Number(shopRentItem.amount || 0) : 0;
+  const rentInfo = getShopRentForMonth(safe, ym);
+  const shopRent = shopRentItem && shopRentItem.enabled ? rentInfo.amount : 0;
   const homeRent = homeRentItem && homeRentItem.enabled ? Number(homeRentItem.amount || 0) : 0;
 
   const otherFixed = safe.items
@@ -159,6 +222,10 @@ export function getMonthFixedSummary(state, ym) {
 
   return {
     shopRent,
+    shopRentSource: rentInfo.source,      // month | period | item
+    shopRentPeriod: rentInfo.period,      // 적용된 기간 규칙(있으면)
+    shopRentBase: rentInfo.baseAmount,    // 항목 기본 금액
+    shopRentOverridden: rentInfo.source === "month",
     homeRent,
     otherFixed,
     fixedBase: shopRent + homeRent + otherFixed,

@@ -19,6 +19,8 @@ export default function FixedExpenses() {
   const [editingId, setEditingId] = useState(null);
   const [editName, setEditName] = useState("");
   const [editAmount, setEditAmount] = useState("");
+  const [rentAmount, setRentAmount] = useState("");
+  const [periodAmounts, setPeriodAmounts] = useState({});
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
 
@@ -39,6 +41,15 @@ export default function FixedExpenses() {
   }, [ym, state]);
 
   const summary = useMemo(() => getMonthFixedSummary(state, ym), [state, ym]);
+
+  // 월이 바뀌면 그 달의 가게세 입력칸과 기간 규칙 금액칸을 현재 값으로 맞춘다.
+  useEffect(() => {
+    setRentAmount(summary.shopRent > 0 ? String(summary.shopRent) : "");
+    const next = {};
+    for (const p of state.shopRentPeriods || []) next[p.from] = String(p.amount ?? "");
+    setPeriodAmounts(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ym, state.shopRentPeriods, state.shopRentByMonth]);
 
   const utilityHistory = useMemo(() => {
     return Object.entries(state.utilities || {})
@@ -71,6 +82,34 @@ export default function FixedExpenses() {
       { ...state, utilities: nextUtilities },
       `${ym} 공과금 ${won(amt)}이 저장되어 순이익에 반영되었어요.`
     );
+  }
+
+  async function saveMonthRent() {
+    const amt = Math.max(0, Math.round(Number(rentAmount) || 0));
+    if (amt <= 0) return alert("가게세 금액을 입력하세요.");
+    const nextByMonth = { ...(state.shopRentByMonth || {}), [ym]: amt };
+    await persist(
+      { ...state, shopRentByMonth: nextByMonth },
+      `${ym} 가게세를 ${won(amt)}(으)로 이 달만 저장했어요.`
+    );
+  }
+
+  async function clearMonthRent() {
+    const nextByMonth = { ...(state.shopRentByMonth || {}) };
+    delete nextByMonth[ym];
+    await persist(
+      { ...state, shopRentByMonth: nextByMonth },
+      `${ym} 가게세를 기간 규칙 값으로 돌렸어요.`
+    );
+  }
+
+  async function savePeriodAmount(from) {
+    const amt = Math.max(0, Math.round(Number(periodAmounts[from]) || 0));
+    if (amt <= 0) return alert("금액을 입력하세요.");
+    const nextPeriods = (state.shopRentPeriods || []).map((p) =>
+      p.from === from ? { ...p, amount: amt } : p
+    );
+    await persist({ ...state, shopRentPeriods: nextPeriods }, "가게세 기간 규칙이 저장되었어요.");
   }
 
   async function addFixedItem() {
@@ -197,6 +236,88 @@ export default function FixedExpenses() {
       </div>
 
       <div className="panel">
+        <h3>{ym} 가게세</h3>
+        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+          <input
+            className="input"
+            type="number"
+            inputMode="numeric"
+            placeholder="이 달 가게세 (원)"
+            style={{ width: 170 }}
+            value={rentAmount}
+            onChange={(e) => setRentAmount(e.target.value)}
+            onKeyDown={(e) => onEnter(e, saveMonthRent)}
+          />
+          <button className="btn primary" type="button" onClick={saveMonthRent} disabled={saving}>
+            이 달만 저장
+          </button>
+          {summary.shopRentOverridden && (
+            <button className="btn sm" type="button" onClick={clearMonthRent} disabled={saving}>
+              이 달 설정 해제
+            </button>
+          )}
+        </div>
+        <div className="muted" style={{ fontSize: "11.5px", marginTop: "8px" }}>
+          {ym} 적용 금액 <strong>{won(summary.shopRent)}</strong>
+          {summary.shopRentSource === "month" && " (이 달만 따로 지정)"}
+          {summary.shopRentSource === "period" && summary.shopRentPeriod
+            ? ` (기간 규칙 ${summary.shopRentPeriod.from}~${summary.shopRentPeriod.to || "이후"})`
+            : summary.shopRentSource === "item"
+              ? ` (기본 금액 ${won(summary.shopRentBase)})`
+              : ""}
+        </div>
+
+        <div style={{ marginTop: "14px", paddingTop: "12px", borderTop: "1px dashed #c9bfa9" }}>
+          <div className="muted" style={{ fontSize: "11.5px", marginBottom: "6px" }}>
+            가게세 기간 규칙 (계약이 바뀐 구간별 금액 · 특정 달은 위에서 따로 저장)
+          </div>
+          <div style={{ overflowX: "auto" }}>
+            <table className="table">
+              <thead>
+                <tr>
+                  <th style={{ width: "170px" }}>기간</th>
+                  <th className="r">월 금액</th>
+                  <th style={{ width: "90px", textAlign: "right" }}>관리</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(state.shopRentPeriods || []).map((p) => (
+                  <tr key={p.from}>
+                    <td>
+                      <strong>{p.from} ~ {p.to || "이후"}</strong>
+                    </td>
+                    <td className="r">
+                      <input
+                        className="input sm"
+                        type="number"
+                        inputMode="numeric"
+                        style={{ width: 120, textAlign: "right" }}
+                        value={periodAmounts[p.from] ?? ""}
+                        onChange={(e) =>
+                          setPeriodAmounts((prev) => ({ ...prev, [p.from]: e.target.value }))
+                        }
+                        onKeyDown={(e) => onEnter(e, () => savePeriodAmount(p.from))}
+                      />
+                    </td>
+                    <td style={{ textAlign: "right" }}>
+                      <button
+                        className="btn sm"
+                        type="button"
+                        onClick={() => savePeriodAmount(p.from)}
+                        disabled={saving}
+                      >
+                        저장
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div className="panel">
         <h3>매달 고정 지출 항목 (무조건 차감)</h3>
         <div style={{ overflowX: "auto" }}>
           <table className="table">
@@ -286,6 +407,10 @@ export default function FixedExpenses() {
               ))}
             </tbody>
           </table>
+        </div>
+
+        <div className="muted" style={{ fontSize: "11.5px", marginTop: "8px" }}>
+          가게세는 위의 기간 규칙 금액이 우선 적용됩니다. 아래 표의 가게세 금액은 규칙에 해당하는 달이 없을 때 쓰는 기본값입니다.
         </div>
 
         <div
