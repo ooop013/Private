@@ -437,10 +437,10 @@ export default function Materials({ user, onOpenVouchers }) {
             )}
             {visibleRows.map((r) => (
               <tr key={r.id}>
-                <td>{r.expense_date}</td>
+                <td className="nowrap">{r.expense_date}</td>
                 <td><span className="badge done">{r.category}</span></td>
                 <td className="muted">{r.memo}</td>
-                <td className="r">{won(r.amount)}</td>
+                <td className="r nowrap">{won(r.amount)}</td>
                 <td>
                   <button
                     type="button"

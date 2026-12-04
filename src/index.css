@@ -461,6 +461,7 @@ h1, h2, h3, h4, .brand, .page-title, .stat-card .value, .summary-total {
 .table tr:last-child td { border-bottom: none; }
 .table .r { text-align: right; }
 .table th.r { text-align: right; }
+.table .nowrap { white-space: nowrap; }
 .table td.r, .table td .payment-stack span { font-family: var(--font-num); }
 .muted { color: var(--ink-soft); }
 .empty { text-align: center; color: var(--ink-soft); padding: 36px 0; font-size: 13px; }
