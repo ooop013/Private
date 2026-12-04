@@ -246,7 +246,20 @@ export async function uploadVoucherFiles(userId, files) {
           return `${label}=${res.status}:${text.replace(/\s+/g, " ").slice(0, 120)}`;
         };
         const tok = sess?.session?.access_token || "";
-        detail = ` [token=${tok.length}` + " [" + [
+        const md = sess?.session?.user?.user_metadata || {};
+        const sizes = Object.entries(md)
+          .map(([k, v]) => `${k}=${JSON.stringify(v)?.length || 0}`)
+          .sort((a, b) => Number(b.split("=")[1]) - Number(a.split("=")[1]))
+          .slice(0, 6)
+          .join(", ");
+        const inner = (md.quote_prefs_v1 && md.quote_prefs_v1.keys)
+          ? Object.entries(md.quote_prefs_v1.keys)
+              .map(([k, v]) => `${k}=${JSON.stringify(v)?.length || 0}`)
+              .sort((a, b) => Number(b.split("=")[1]) - Number(a.split("=")[1]))
+              .slice(0, 6)
+              .join(", ")
+          : "";
+        detail = ` [token=${tok.length} md:${sizes} | prefs:${inner}` + " [" + [
           await probe("jwt+file", sess?.session?.access_token || "", file),
           await probe("key+file", key, file),
           await probe("jwt+json", tok, JSON.stringify({ a: 1 })),
