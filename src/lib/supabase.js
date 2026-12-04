@@ -9,6 +9,8 @@ const key =
 // 환경변수가 없으면 흰 화면 대신 안내 화면을 보여준다.
 export const supabaseReady = Boolean(url && key);
 
+export const SUPABASE_URL = url;
+
 export const supabase = createClient(
   supabaseReady ? url : "https://placeholder.supabase.co",
   supabaseReady ? key : "placeholder-anon-key"

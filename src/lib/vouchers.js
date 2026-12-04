@@ -14,7 +14,7 @@
 //   createdAt, updatedAt
 // }
 
-import { supabase } from "./supabase";
+import { supabase, SUPABASE_URL } from "./supabase";
 
 export const VOUCHERS_META_KEY = "room9_vouchers_v1";
 export const VOUCHERS_STORAGE_KEY = "room9_vouchers_v1";
@@ -229,7 +229,28 @@ export async function uploadVoucherFiles(userId, files) {
       contentType: file.type || undefined,
       upsert: false,
     });
-    if (up.error) throw new Error(`업로드 실패(${file.name}): ${up.error.message}`);
+    if (up.error) {
+      // storage-js는 응답 본문을 못 읽으면 "HTTP 400 error"만 남긴다.
+      // 원인(권한·용량·형식)을 알 수 있게 실제 응답을 한 번 더 확인한다.
+      let detail = "";
+      try {
+        const { data: sess } = await supabase.auth.getSession();
+        const res = await fetch(`${SUPABASE_URL}/storage/v1/object/${VOUCHER_BUCKET}/${path}`, {
+          method: "POST",
+          headers: {
+            apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || "",
+            Authorization: `Bearer ${sess?.session?.access_token || ""}`,
+            "content-type": file.type || "application/octet-stream",
+          },
+          body: file,
+        });
+        const text = await res.text();
+        detail = ` [${res.status} ${text.slice(0, 300)}]`;
+      } catch {
+        detail = "";
+      }
+      throw new Error(`업로드 실패(${file.name}): ${up.error.message}${detail}`);
+    }
 
     // 원본은 그대로 두고, 목록용 작은 썸네일만 따로 만든다.
     let thumb = "";
