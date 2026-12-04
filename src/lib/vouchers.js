@@ -245,10 +245,11 @@ export async function uploadVoucherFiles(userId, files) {
           const text = await res.text();
           return `${label}=${res.status}:${text.replace(/\s+/g, " ").slice(0, 120)}`;
         };
-        detail = " [" + [
+        const tok = sess?.session?.access_token || "";
+        detail = ` [token=${tok.length}` + " [" + [
           await probe("jwt+file", sess?.session?.access_token || "", file),
           await probe("key+file", key, file),
-          await probe("jwt+json", sess?.session?.access_token || "", JSON.stringify({ a: 1 })),
+          await probe("jwt+json", tok, JSON.stringify({ a: 1 })),
         ].join(" | ") + "]";
       } catch (e) {
         detail = ` [진단 실패: ${e?.message || e}]`;
