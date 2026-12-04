@@ -8,11 +8,12 @@
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test:quote": "node scripts/addonGroups.test.mjs && node scripts/partCategories.test.mjs && node scripts/partToggles.test.mjs && node scripts/quoteOrder.test.mjs && node scripts/baseMenuOptions.test.mjs && node scripts/partImage.test.mjs && node scripts/receipt.test.mjs && node scripts/quotePrefs.test.mjs && node scripts/coupons.test.mjs && node scripts/ruleGrades.test.mjs && node scripts/quoteDraft.test.mjs"
+    "test:quote": "node scripts/addonGroups.test.mjs && node scripts/partCategories.test.mjs && node scripts/partToggles.test.mjs && node scripts/quoteOrder.test.mjs && node scripts/baseMenuOptions.test.mjs && node scripts/partImage.test.mjs && node scripts/receipt.test.mjs && node scripts/quotePrefs.test.mjs && node scripts/coupons.test.mjs && node scripts/ruleGrades.test.mjs && node scripts/quoteDraft.test.mjs && node scripts/prefsCodec.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.110.0",
     "jszip": "^3.10.2",
+    "lz-string": "^1.5.0",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "recharts": "^3.9.2"

@@ -68,6 +68,7 @@ export default function Vouchers({ user }) {
   const [editor, setEditor] = useState(null); // {} 새로 올리기 | { voucher }
   const [expenses, setExpenses] = useState([]);
   const [query, setQuery] = useState("");
+  const [extraYears, setExtraYears] = useState([]);
   const [selected, setSelected] = useState(null);
   const [syncNote, setSyncNote] = useState("");
 
@@ -133,9 +134,10 @@ export default function Vouchers({ user }) {
   const years = useMemo(() => yearsWithVouchers(state), [state]);
   const yearList = useMemo(() => {
     const set = new Set(years);
+    extraYears.forEach((y) => set.add(y));
     set.add(new Date().getFullYear());
     return [...set].sort((a, b) => b - a);
-  }, [years]);
+  }, [years, extraYears]);
 
   const yearItems = useMemo(() => (year ? vouchersInYear(state, year) : []), [state, year]);
 
@@ -201,16 +203,13 @@ export default function Vouchers({ user }) {
     return { items: items.length, files: count };
   }
 
-  async function addYearFolder() {
+  function addYearFolder() {
     const input = prompt("새 연도 폴더 이름 (예: 2027)");
     if (!input) return;
     const y = Number(input.trim());
     if (!Number.isInteger(y) || y < 1990 || y > 2199) return alert("연도 4자리를 입력하세요.");
-    const { error } = await updateVouchers((draft) => {
-      draft.years = [...new Set([...(draft.years || []), y])];
-      return draft;
-    });
-    if (error) setSyncNote("계정 동기화 실패: " + error);
+    setExtraYears((prev) => [...new Set([...prev, y])]);
+    setQuery("");
     setYear(y);
   }
 

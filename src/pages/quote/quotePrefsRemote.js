@@ -13,6 +13,7 @@
 // DB 스키마는 건드리지 않는다. localStorage는 계속 1차 저장소(오프라인·즉시 읽기)다.
 
 import { supabase } from "../../lib/supabase";
+import { packPrefsPayload } from "./prefsCodec.js";
 import {
   QUOTE_PREFS_META_KEY,
   LEGACY_BASE_MENU_OPTIONS_META_KEY,
@@ -49,7 +50,8 @@ async function freshUser() {
 }
 
 function payloadOf(keys) {
-  return { v: 1, at: Date.now(), keys };
+  // 그대로 올리면 계정 토큰이 커져 사진 업로드가 막힌다(아래 packPrefsPayload 주석 참고).
+  return packPrefsPayload({ v: 1, at: Date.now(), keys });
 }
 
 // 계정에 올린 값을 하나의 metadata 객체로 만든다(올리지 않는 값은 그대로 둔다).
@@ -129,12 +131,38 @@ export function syncQuotePrefs() {
   return syncInflight;
 }
 
+// 예전에는 설정을 압축하지 않고 그대로 올려 토큰이 17KB까지 커졌고,
+// 그 토큰으로는 Storage 사진 업로드가 400으로 막혔다. 값은 그대로 두고 포장만 바꾼다.
+async function compressLegacyPayload(user) {
+  const raw = user?.user_metadata?.[QUOTE_PREFS_META_KEY];
+  if (!raw || typeof raw !== "object" || typeof raw.z === "string") return false;
+  const keys = readRemoteKeys(user.user_metadata);
+  if (!Object.keys(keys).length) return false;
+  try {
+    const { error } = await supabase.auth.updateUser({
+      data: { [QUOTE_PREFS_META_KEY]: payloadOf(buildKeys(keys, [])) },
+    });
+    if (!error) {
+      user.user_metadata = {
+        ...user.user_metadata,
+        [QUOTE_PREFS_META_KEY]: payloadOf(buildKeys(keys, [])),
+      };
+      return true;
+    }
+  } catch {
+    // 다음 동기화 때 다시 시도한다.
+  }
+  return false;
+}
+
 async function runSync() {
   const user = await freshUser();
   // 로그인 전이면 맞출 계정이 없다. 오류가 아니라 ‘대기’로 둔다.
   if (!user) return { synced: false, changed: false, pushed: false };
 
   setSyncStatus({ status: "syncing" });
+
+  await compressLegacyPayload(user);
 
   const remoteKeys = readRemoteKeys(user.user_metadata);
   const local = snapshotLocal();

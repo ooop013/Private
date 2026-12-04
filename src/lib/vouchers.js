@@ -2,10 +2,12 @@
 //
 // 재료비(expenses) 한 건에는 영수증 사진이 1장만 붙는 구조라,
 // 세무 확인용 캡처(이체내역·DM·거래명세서)를 여러 장 붙이려면 별도 목록이 필요하다.
-// DB 스키마는 건드리지 않고, 견적 설정·고정지출과 같은 방식(Supabase user metadata)으로
-// 목록을 계정에 올린다. 사진 원본은 기존 `receipts` 버킷에 올린다.
-//   · 폰에서 올린 사진이 PC에서도 보이고, 그 반대도 되게 하는 것이 목적.
-//   · localStorage는 오프라인·즉시 읽기용 1차 저장소.
+//
+// 저장 위치는 이미 RLS가 열려 있는 `expenses` 테이블을 그대로 쓴다(kind = 'voucher').
+// - 새 테이블·버킷을 만들려면 관리자 SQL이 필요하고, user_metadata에 목록을 쌓으면
+//   로그인 토큰(JWT)이 커져 사진 업로드가 막힌다. 그래서 행으로 저장한다.
+// - 재료비 화면·연간정산·가계부는 모두 kind로 걸러 읽으므로 이 행들은 계산에 섞이지 않는다.
+// - 사진 원본은 기존 `receipts` 버킷(`{user_id}/파일`)에 올린다.
 //
 // voucher = {
 //   id, date: "YYYY-MM-DD", title, memo, amount: number|null,
@@ -15,12 +17,13 @@
 // }
 
 import { supabase, SUPABASE_URL } from "./supabase";
+import { syncQuotePrefs } from "../pages/quote/quotePrefsRemote";
 
-export const VOUCHERS_META_KEY = "room9_vouchers_v1";
-export const VOUCHERS_STORAGE_KEY = "room9_vouchers_v1";
+export const VOUCHER_KIND = "voucher";
 export const VOUCHER_BUCKET = "receipts";
 
 const MAX_FILES = 30;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function emptyVoucherState() {
   return { v: 1, items: [], years: [], updatedAt: 0 };
@@ -52,7 +55,7 @@ export function normalizeVoucher(raw) {
   const files = (Array.isArray(raw.files) ? raw.files : []).map(normalizeFile).filter(Boolean);
   if (files.length === 0) return null;
   return {
-    id: String(raw.id || `v-${date}-${Math.random().toString(36).slice(2, 10)}`),
+    id: String(raw.id || ""),
     date,
     title: typeof raw.title === "string" ? raw.title.trim() : "",
     memo: typeof raw.memo === "string" ? raw.memo : "",
@@ -64,49 +67,66 @@ export function normalizeVoucher(raw) {
   };
 }
 
-export function normalizeVoucherState(raw) {
-  if (!raw || typeof raw !== "object") return emptyVoucherState();
-  const items = (Array.isArray(raw.items) ? raw.items : [])
-    .map(normalizeVoucher)
-    .filter(Boolean)
-    .sort((a, b) => (a.date === b.date ? b.createdAt - a.createdAt : b.date.localeCompare(a.date)));
-  const years = (Array.isArray(raw.years) ? raw.years : [])
-    .map((y) => Number(y))
-    .filter((y) => Number.isInteger(y) && y > 1990 && y < 2200);
-  return { v: 1, items, years: [...new Set(years)].sort(), updatedAt: Number(raw.updatedAt) || 0 };
+const sortItems = (items) =>
+  items.sort((a, b) => (a.date === b.date ? b.createdAt - a.createdAt : b.date.localeCompare(a.date)));
+
+// ── DB 행 ↔ 화면 값 ───────────────────────────────────────────
+// 메모 칸에 JSON({ m: 메모, l: 사진들, e: 연결 항목, na: 금액 미상 })을 담는다.
+function rowToVoucher(row) {
+  let meta = {};
+  let plainMemo = "";
+  const raw = row.memo ?? "";
+  if (raw.trim().startsWith("{")) {
+    try {
+      meta = JSON.parse(raw) || {};
+    } catch {
+      meta = {};
+    }
+  } else {
+    plainMemo = raw;
+  }
+  const files = (Array.isArray(meta.l) ? meta.l : []).map(normalizeFile).filter(Boolean);
+  const createdAt = row.created_at ? new Date(row.created_at).getTime() : Date.now();
+  return {
+    id: row.id,
+    date: row.expense_date,
+    title: row.category || "",
+    memo: typeof meta.m === "string" ? meta.m : plainMemo,
+    amount: meta.na ? null : row.amount == null ? null : Number(row.amount),
+    expenseId: meta.e || null,
+    files,
+    createdAt,
+    updatedAt: createdAt,
+  };
 }
 
-export function readLocalVouchers() {
-  try {
-    const raw = localStorage.getItem(VOUCHERS_STORAGE_KEY);
-    if (!raw) return emptyVoucherState();
-    return normalizeVoucherState(JSON.parse(raw));
-  } catch {
-    return emptyVoucherState();
-  }
-}
-
-export function writeLocalVouchers(state) {
-  const normalized = normalizeVoucherState(state);
-  try {
-    localStorage.setItem(VOUCHERS_STORAGE_KEY, JSON.stringify(normalized));
-  } catch {
-    // 저장 공간이 모자라면 화면 상태만 유지한다.
-  }
-  return normalized;
+function voucherToRow(v, userId) {
+  return {
+    user_id: userId,
+    expense_date: v.date,
+    // amount는 not null이라 ‘모르면 0’으로 두고, 미상 여부는 메모(na)에 남긴다.
+    amount: v.amount == null ? 0 : Number(v.amount),
+    category: (v.title || "증빙").slice(0, 200),
+    memo: JSON.stringify({
+      m: v.memo || "",
+      l: v.files,
+      e: v.expenseId || null,
+      na: v.amount == null ? 1 : 0,
+    }),
+    kind: VOUCHER_KIND,
+  };
 }
 
 // ── 구독(화면 여러 곳이 같은 목록을 본다) ──────────────────────
-let cache = null;
+let cache = emptyVoucherState();
 const listeners = new Set();
 
 export function getVouchers() {
-  if (!cache) cache = readLocalVouchers();
   return cache;
 }
 
 function setCache(state) {
-  cache = writeLocalVouchers(state);
+  cache = { ...state, items: sortItems([...state.items]) };
   listeners.forEach((fn) => {
     try {
       fn(cache);
@@ -122,43 +142,75 @@ export function subscribeVouchers(fn) {
   return () => listeners.delete(fn);
 }
 
-// 계정(서버)에 올라온 목록을 우선하고, 이 브라우저가 더 새로우면 그대로 쓴다.
 export async function loadVouchers() {
-  const local = getVouchers();
-  try {
-    const { data, error } = await supabase.auth.getUser();
-    if (error || !data?.user) return local;
-    const remoteRaw = data.user.user_metadata?.[VOUCHERS_META_KEY];
-    if (!remoteRaw) return local;
-    const remote = normalizeVoucherState(remoteRaw);
-    if (remote.updatedAt >= local.updatedAt) return setCache(remote);
-    // 이 브라우저에만 있는 최신 변경을 서버로 올린다.
-    await supabase.auth.updateUser({ data: { [VOUCHERS_META_KEY]: local } });
-    return local;
-  } catch {
-    return local;
-  }
+  const { data, error } = await supabase
+    .from("expenses")
+    .select("id,expense_date,amount,category,memo,created_at")
+    .eq("kind", VOUCHER_KIND)
+    .order("expense_date", { ascending: false })
+    .order("created_at", { ascending: false });
+  if (error) return cache;
+  return setCache({
+    v: 1,
+    items: (data ?? []).map(rowToVoucher).filter((v) => v.date),
+    years: [],
+    updatedAt: Date.now(),
+  });
 }
 
-export async function saveVouchers(state) {
-  const payload = { ...normalizeVoucherState(state), updatedAt: Date.now() };
-  setCache(payload);
-  try {
-    const { error } = await supabase.auth.updateUser({
-      data: { [VOUCHERS_META_KEY]: payload },
-    });
-    return { state: payload, error: error ? error.message : null };
-  } catch (err) {
-    return { state: payload, error: err?.message || "동기화 실패" };
-  }
-}
-
-// 최신 목록을 기준으로 고치고 저장한다(다른 화면에서 방금 추가한 것도 유지).
+// 화면의 변경을 DB에 반영한다(새 증빙·수정·삭제를 한꺼번에).
 export async function updateVouchers(mutator) {
-  const prev = getVouchers();
+  const prev = cache;
   const draft = JSON.parse(JSON.stringify(prev));
   const next = mutator(draft) || draft;
-  return saveVouchers(next);
+  try {
+    let userId = null;
+    const { data: userData } = await supabase.auth.getUser();
+    userId = userData?.user?.id ?? null;
+    if (!userId) throw new Error("로그인이 필요합니다.");
+
+    const prevById = new Map(prev.items.map((v) => [v.id, v]));
+    const nextIds = new Set(next.items.map((v) => v.id));
+
+    const removed = prev.items.filter((v) => !nextIds.has(v.id) && UUID_RE.test(v.id));
+    if (removed.length) {
+      const { error } = await supabase
+        .from("expenses")
+        .delete()
+        .in("id", removed.map((v) => v.id));
+      if (error) throw error;
+    }
+
+    const updated = [];
+    for (const v of next.items) {
+      const before = prevById.get(v.id);
+      if (!before || !UUID_RE.test(v.id)) continue;
+      if (JSON.stringify(before) === JSON.stringify(v)) continue;
+      const { error } = await supabase.from("expenses").update(voucherToRow(v, userId)).eq("id", v.id);
+      if (error) throw error;
+      updated.push(v.id);
+    }
+
+    const inserted = next.items.filter((v) => !prevById.has(v.id));
+    const saved = [];
+    for (const v of inserted) {
+      const { data, error } = await supabase
+        .from("expenses")
+        .insert(voucherToRow(v, userId))
+        .select("id,expense_date,amount,category,memo,created_at")
+        .single();
+      if (error) throw error;
+      saved.push(rowToVoucher(data));
+    }
+
+    // 새로 넣은 증빙은 DB가 준 id로 바꿔 목록을 다시 만든다.
+    const savedByKey = new Map(inserted.map((v, i) => [v, saved[i]]));
+    const items = next.items.map((v) => (savedByKey.has(v) ? savedByKey.get(v) : v));
+    const state = setCache({ ...next, items });
+    return { state, error: null };
+  } catch (e) {
+    return { state: prev, error: e?.message || "저장하지 못했습니다." };
+  }
 }
 
 // ── 조회 도우미 ────────────────────────────────────────────────
@@ -187,7 +239,7 @@ export function displayFileName(v, file, index = 0) {
   const title = (v.title || "증빙").replace(/\s+/g, "_").replace(/[\\/:*?"<>|]/g, "");
   const src = file?.name || "";
   const ext = (src.includes(".") ? src.split(".").pop() : "jpg").toLowerCase();
-  const suffix = v.files.length > 1 ? `_${index + 1}` : "";
+  const suffix = (v.files?.length ?? 0) > 1 ? `_${index + 1}` : "";
   return `${m}.${d}_${title}${suffix}.${ext}`;
 }
 
@@ -216,59 +268,43 @@ async function makeThumb(file) {
   }
 }
 
+// Supabase Storage 게이트웨이는 큰 Authorization 헤더를 400으로 막는다.
+// 계정 설정(user_metadata)이 토큰에 들어가 커졌을 때가 그렇다. 업로드 전에 한 번 정리한다.
+const SAFE_TOKEN_CHARS = 12000;
+
+async function ensureUploadableSession() {
+  const { data } = await supabase.auth.getSession();
+  let token = data?.session?.access_token || "";
+  if (token.length <= SAFE_TOKEN_CHARS) return true;
+  try {
+    await syncQuotePrefs();
+    const { data: refreshed } = await supabase.auth.refreshSession();
+    token = refreshed?.session?.access_token || token;
+  } catch {
+    // 아래 길이 확인에서 걸린다.
+  }
+  return token.length <= SAFE_TOKEN_CHARS;
+}
+
 export async function uploadVoucherFiles(userId, files) {
+  const ready = await ensureUploadableSession();
+  if (!ready) {
+    throw new Error(
+      "계정 설정(견적 설정)이 커서 사진 업로드가 막혔습니다. 견적 탭을 한 번 열어 설정을 정리한 뒤 다시 시도해 주세요."
+    );
+  }
   const list = Array.from(files || []).slice(0, MAX_FILES);
   const out = [];
   for (const file of list) {
     const ext = (file.name?.includes(".") ? file.name.split(".").pop() : "jpg").toLowerCase();
     // 기존 영수증 사진과 같은 저장 모양새(`${user_id}/파일`)를 쓴다.
-    // `receipts` 버킷의 저장 정책이 이 모양으로만 열려 있어, 하위 폴더를 만들면 400으로 막힌다.
     const id = crypto.randomUUID();
     const path = `${userId}/${id}.${ext}`;
     const up = await supabase.storage.from(VOUCHER_BUCKET).upload(path, file, {
       contentType: file.type || undefined,
       upsert: false,
     });
-    if (up.error) {
-      // storage-js는 응답 본문을 못 읽으면 "HTTP 400 error"만 남긴다.
-      // 원인(권한·용량·형식)을 알 수 있게 실제 응답을 한 번 더 확인한다.
-      let detail = "";
-      try {
-        const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || "";
-        const { data: sess } = await supabase.auth.getSession();
-        const probe = async (label, auth, body) => {
-          const res = await fetch(`${SUPABASE_URL}/storage/v1/object/${VOUCHER_BUCKET}/${path}`, {
-            method: "POST",
-            headers: { apikey: key, Authorization: `Bearer ${auth}`, "content-type": "image/jpeg" },
-            body,
-          });
-          const text = await res.text();
-          return `${label}=${res.status}:${text.replace(/\s+/g, " ").slice(0, 120)}`;
-        };
-        const tok = sess?.session?.access_token || "";
-        const md = sess?.session?.user?.user_metadata || {};
-        const sizes = Object.entries(md)
-          .map(([k, v]) => `${k}=${JSON.stringify(v)?.length || 0}`)
-          .sort((a, b) => Number(b.split("=")[1]) - Number(a.split("=")[1]))
-          .slice(0, 6)
-          .join(", ");
-        const inner = (md.quote_prefs_v1 && md.quote_prefs_v1.keys)
-          ? Object.entries(md.quote_prefs_v1.keys)
-              .map(([k, v]) => `${k}=${JSON.stringify(v)?.length || 0}`)
-              .sort((a, b) => Number(b.split("=")[1]) - Number(a.split("=")[1]))
-              .slice(0, 6)
-              .join(", ")
-          : "";
-        detail = ` [token=${tok.length} md:${sizes} | prefs:${inner}` + " [" + [
-          await probe("jwt+file", sess?.session?.access_token || "", file),
-          await probe("key+file", key, file),
-          await probe("jwt+json", tok, JSON.stringify({ a: 1 })),
-        ].join(" | ") + "]";
-      } catch (e) {
-        detail = ` [진단 실패: ${e?.message || e}]`;
-      }
-      throw new Error(`업로드 실패(${file.name}): ${up.error.message}${detail}`);
-    }
+    if (up.error) throw new Error(`업로드 실패(${file.name}): ${up.error.message}`);
 
     // 원본은 그대로 두고, 목록용 작은 썸네일만 따로 만든다.
     let thumb = "";
@@ -305,6 +341,20 @@ export async function signedUrls(paths, expires = 3600) {
   return map;
 }
 
+export async function downloadVoucherFile(file, name) {
+  const { data, error } = await supabase.storage
+    .from(VOUCHER_BUCKET)
+    .createSignedUrl(file.path, 600, { download: name });
+  if (error || !data?.signedUrl) throw new Error("다운로드 주소를 만들지 못했습니다.");
+  const a = document.createElement("a");
+  a.href = data.signedUrl;
+  a.download = name;
+  a.rel = "noopener";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
 // 연결할 재료비 항목 목록(해당 연도)
 export async function loadMaterialExpenses(year) {
   const y = Number(year);
@@ -319,16 +369,5 @@ export async function loadMaterialExpenses(year) {
   return data ?? [];
 }
 
-export async function downloadVoucherFile(file, name) {
-  const { data, error } = await supabase.storage
-    .from(VOUCHER_BUCKET)
-    .createSignedUrl(file.path, 600, { download: name });
-  if (error || !data?.signedUrl) throw new Error("다운로드 주소를 만들지 못했습니다.");
-  const a = document.createElement("a");
-  a.href = data.signedUrl;
-  a.download = name;
-  a.rel = "noopener";
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-}
+// SUPABASE_URL은 다른 모듈이 함께 쓰도록 다시 내보낸다.
+export { SUPABASE_URL };

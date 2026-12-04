@@ -13,6 +13,8 @@
 // 이 파일은 supabase를 모르는 순수 저장소·계산 계층이라 Node 단위 테스트에서도 그대로 쓴다.
 // 실제 계정 업로드·다운로드는 quotePrefsRemote.js가 맡는다.
 
+import { unpackPrefsPayload } from "./prefsCodec.js";
+
 export const QUOTE_PREFS_META_KEY = "quote_prefs_v1";
 export const LEGACY_BASE_MENU_OPTIONS_META_KEY = "base_menu_options";
 export const PREF_STAMP_KEY = "room9_pref_stamps_v1";
@@ -250,7 +252,8 @@ export function snapshotLocal() {
 // → { [key]: { at, data } }
 export function readRemoteKeys(metadata) {
   const out = {};
-  const payload = isPlainObject(metadata) ? metadata[QUOTE_PREFS_META_KEY] : null;
+  // 예전 그대로 올라온 값과 압축해서 올린 값(v2)을 모두 읽는다.
+  const payload = unpackPrefsPayload(isPlainObject(metadata) ? metadata[QUOTE_PREFS_META_KEY] : null);
   const keys = isPlainObject(payload) && isPlainObject(payload.keys) ? payload.keys : null;
   if (keys) {
     for (const [key, entry] of Object.entries(keys)) {
