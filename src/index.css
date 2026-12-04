@@ -790,6 +790,43 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 26px;
 }
 .chip .x:hover { opacity: 1; }
 .chip-empty { color: var(--ink-soft); font-size: 12px; }
+.chip.static { cursor: default; }
+.chip.static:active { transform: none; box-shadow: 1.5px 1.5px 0 var(--ink); }
+.chip .chip-amt { font-family: var(--font-num); }
+
+/* ── 재료비관리: 연도 전체 요약 (월별 · 카테고리) ───── */
+.materials-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.materials-summary .subhead { margin-top: 0; }
+@media (max-width: 860px) {
+  .materials-summary { grid-template-columns: 1fr; gap: 2px; }
+}
+.month-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(74px, 1fr)); gap: 6px; }
+.month-strip button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 5px 3px 6px;
+  border: 2px solid var(--line);
+  border-radius: 0;
+  background: var(--paper);
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  line-height: 1.25;
+}
+.month-strip button:hover { background: var(--paper-2); }
+.month-strip button:active { transform: translate(2px, 2px); box-shadow: none; }
+.month-strip button .m { font-size: 11.5px; font-weight: 700; }
+.month-strip button .a { font-family: var(--font-num); font-size: 11px; }
+.month-strip button .c { font-size: 10px; color: var(--ink-faint); min-height: 12px; }
+.month-strip button.empty .a { color: var(--ink-faint); }
+.month-strip button.on { background: var(--ink); color: var(--paper); box-shadow: none; transform: translate(2px, 2px); }
+.month-strip button.on .c { color: #cfc5b4; }
 
 .receipt-thumb {
   width: 44px;

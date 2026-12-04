@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "../lib/supabase";
-import { Modal, MonthNav } from "../components/Ui";
-import { monthRange, onEnter, thisMonth, today, won } from "../lib/utils";
+import { Modal, YearNav } from "../components/Ui";
+import { onEnter, thisYear, today, won } from "../lib/utils";
 import {
   displayFileName,
   getVouchers,
@@ -16,16 +16,21 @@ import {
 import { VoucherEditor, VoucherViewer } from "../components/VoucherDialogs";
 
 const EMPTY = { expense_date: "", category: "", amount: "", memo: "", file: null };
+const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
+const monthKey = (m) => String(m).padStart(2, "0");
+const yearRange = (y) => ({ from: `${y}-01-01`, to: `${y}-12-31` });
 
 export default function Materials({ user, onOpenVouchers }) {
-  const [ym, setYm] = useState(thisMonth());
+  // 재료비는 건수가 많지 않아 기본을 '연도 전체'로 보여 준다. (월 필터는 보조)
+  const [year, setYear] = useState(thisYear());
+  const [month, setMonth] = useState("all"); // "all" | "01" ~ "12"
   const [rows, setRows] = useState([]);
   const [cats, setCats] = useState([]);
   const [modal, setModal] = useState(null);
   const [catModal, setCatModal] = useState(false);
   const [newCat, setNewCat] = useState("");
   const [busy, setBusy] = useState(false);
-  const [range, setRange] = useState({ from: monthRange(thisMonth()).start, to: today() });
+  const [range, setRange] = useState(() => yearRange(thisYear()));
   const [dlBusy, setDlBusy] = useState(false);
 
   // ── 증빙(📎) ──────────────────────────
@@ -83,18 +88,34 @@ export default function Materials({ user, onOpenVouchers }) {
     setCats(data ?? []);
   }, []);
 
+  // 한 해치를 한 번에 불러온다. (목록이 하루 1,000건을 넘어도 빠지지 않게 나눠 받는다)
   const load = useCallback(async () => {
-    const { start, end } = monthRange(ym);
-    const { data } = await supabase
-      .from("expenses")
-      .select("*")
-      .eq("kind", "material")
-      .gte("expense_date", start)
-      .lt("expense_date", end)
-      .order("expense_date", { ascending: false })
-      .order("created_at", { ascending: false });
-    setRows(data ?? []);
-  }, [ym]);
+    const collected = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await supabase
+        .from("expenses")
+        .select("*")
+        .eq("kind", "material")
+        .gte("expense_date", `${year}-01-01`)
+        .lt("expense_date", `${year + 1}-01-01`)
+        .order("expense_date", { ascending: false })
+        .order("created_at", { ascending: false })
+        .range(from, from + 999);
+      if (error) {
+        console.error("재료비 불러오기 실패", error.message);
+        break;
+      }
+      collected.push(...(data ?? []));
+      if (!data || data.length < 1000) break;
+    }
+    setRows(collected);
+  }, [year]);
+
+  function changeYear(next) {
+    setYear(next);
+    setMonth("all");
+    setRange(yearRange(next));
+  }
 
   useEffect(() => {
     // Supabase의 외부 데이터를 화면 진입 및 월 변경 시 동기화한다.
@@ -103,7 +124,49 @@ export default function Materials({ user, onOpenVouchers }) {
     loadCats();
   }, [load, loadCats]);
 
-  const total = useMemo(() => rows.reduce((a, r) => a + Number(r.amount), 0), [rows]);
+  const visibleRows = useMemo(
+    () =>
+      month === "all"
+        ? rows
+        : rows.filter((r) => (r.expense_date || "").slice(5, 7) === month),
+    [rows, month]
+  );
+  const sumOf = (list) => list.reduce((a, r) => a + (Number(r.amount) || 0), 0);
+  const total = useMemo(() => sumOf(rows), [rows]);
+  const visibleTotal = useMemo(() => sumOf(visibleRows), [visibleRows]);
+
+  // 월별 합계·건수 (연도 전체 기준)
+  const monthStats = useMemo(() => {
+    const map = {};
+    for (const r of rows) {
+      const m = (r.expense_date || "").slice(5, 7);
+      if (!m) continue;
+      if (!map[m]) map[m] = { amount: 0, count: 0 };
+      map[m].amount += Number(r.amount) || 0;
+      map[m].count += 1;
+    }
+    return map;
+  }, [rows]);
+
+  const activeMonthCount = useMemo(
+    () => MONTHS.filter((m) => monthStats[monthKey(m)]?.count).length,
+    [monthStats]
+  );
+  const monthAverage = activeMonthCount > 0 ? total / activeMonthCount : 0;
+
+  // 카테고리(품목)별 요약 — 연도 전체 기준, 금액 큰 순
+  const catSummary = useMemo(() => {
+    const map = {};
+    for (const r of rows) {
+      const name = (r.category || "").trim() || "미분류";
+      if (!map[name]) map[name] = { name, amount: 0, count: 0 };
+      map[name].amount += Number(r.amount) || 0;
+      map[name].count += 1;
+    }
+    return Object.values(map).sort((a, b) => b.amount - a.amount);
+  }, [rows]);
+  const topCat = catSummary[0];
+
   const setForm = (patch) => setModal((m) => ({ ...m, form: { ...m.form, ...patch } }));
 
   // ── CSV 다운로드 ──────────────────────
@@ -223,7 +286,7 @@ export default function Materials({ user, onOpenVouchers }) {
     <div className="page">
       <div className="page-head">
         <h1 className="page-title">재료비관리</h1>
-        <MonthNav ym={ym} onChange={setYm} />
+        <YearNav year={year} onChange={changeYear} />
         <div className="spacer" />
         <div className="range-picker">
           <input
@@ -259,13 +322,93 @@ export default function Materials({ user, onOpenVouchers }) {
 
       <div className="stat-grid">
         <div className="stat-card">
-          <div className="label">{ym} 재료비 합계</div>
+          <div className="label">{year}년 재료비 합계</div>
           <div className="value">{won(total)}</div>
-          <div className="sub">{rows.length}건</div>
+          <div className="sub">전체 {rows.length}건</div>
+        </div>
+        <div className="stat-card">
+          <div className="label">지출 있는 달</div>
+          <div className="value">{activeMonthCount}개월</div>
+          <div className="sub">한 달 평균 {won(monthAverage)}</div>
+        </div>
+        <div className="stat-card">
+          <div className="label">가장 많이 쓴 품목</div>
+          <div className="value">{topCat ? topCat.name : "—"}</div>
+          <div className="sub">
+            {topCat ? `${won(topCat.amount)} · ${topCat.count}건` : "내역이 없습니다"}
+          </div>
+        </div>
+      </div>
+
+      {/* 연도 요약 — 월별(눌러서 그 달만 보기) + 카테고리별 */}
+      <div className="panel">
+        <h3>{year}년 월별 · 카테고리 요약</h3>
+        <div className="materials-summary">
+          <div>
+            <div className="subhead">
+              월별 지출 <span className="muted">— 달을 누르면 그 달만 보여요</span>
+            </div>
+            <div className="month-strip">
+              {MONTHS.map((m) => {
+                const key = monthKey(m);
+                const stat = monthStats[key];
+                const on = month === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    className={`${stat?.count ? "" : "empty"} ${on ? "on" : ""}`.trim()}
+                    aria-pressed={on}
+                    onClick={() => setMonth(on ? "all" : key)}
+                    title={on ? "눌러서 연도 전체 보기" : `${m}월만 보기`}
+                  >
+                    <span className="m">{m}월</span>
+                    <span className="a">
+                      {stat?.count ? won(stat.amount).replace("원", "") : "–"}
+                    </span>
+                    <span className="c">{stat?.count ? `${stat.count}건` : " "}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div>
+            <div className="subhead">
+              카테고리별 <span className="muted">{catSummary.length}종 · 금액순</span>
+            </div>
+            <div className="chip-row">
+              {catSummary.length === 0 && (
+                <span className="chip-empty">등록된 재료비가 없습니다.</span>
+              )}
+              {catSummary.map((c) => (
+                <span key={c.name} className="chip static">
+                  {c.name}
+                  <b className="chip-amt">{won(c.amount)}</b>
+                  <span className="muted">{c.count}건</span>
+                </span>
+              ))}
+            </div>
+          </div>
         </div>
       </div>
 
       <div className="panel">
+        <h3>
+          {year}년 {month === "all" ? "전체 내역" : `${Number(month)}월 내역`}
+          <span className="muted" style={{ fontSize: 11.5, fontWeight: 400 }}>
+            {visibleRows.length}건 · {won(visibleTotal)}
+          </span>
+          {month !== "all" && (
+            <button
+              type="button"
+              className="btn sm"
+              style={{ marginLeft: "auto" }}
+              onClick={() => setMonth("all")}
+            >
+              전체 보기
+            </button>
+          )}
+        </h3>
         <table className="table">
           <thead>
             <tr>
@@ -273,10 +416,14 @@ export default function Materials({ user, onOpenVouchers }) {
             </tr>
           </thead>
           <tbody>
-            {rows.length === 0 && (
-              <tr><td colSpan={6} className="empty">등록된 재료비가 없습니다.</td></tr>
+            {visibleRows.length === 0 && (
+              <tr>
+                <td colSpan={6} className="empty">
+                  {year}년{month === "all" ? "" : ` ${Number(month)}월`}에 등록된 재료비가 없습니다.
+                </td>
+              </tr>
             )}
-            {rows.map((r) => (
+            {visibleRows.map((r) => (
               <tr key={r.id}>
                 <td>{r.expense_date}</td>
                 <td><span className="badge done">{r.category}</span></td>
