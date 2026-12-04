@@ -15,12 +15,61 @@ import {
 import {
   daysInMonth, monthRange, num, salePayments, settledPaymentAmount, thisMonth, won,
 } from "../lib/utils";
+import {
+  displayFileName,
+  getVouchers,
+  loadVouchers,
+  removeVoucherFiles,
+  signedUrls,
+  subscribeVouchers,
+  updateVouchers,
+  voucherAmountLabel,
+} from "../lib/vouchers";
+import { VoucherEditor, VoucherViewer } from "../components/VoucherDialogs";
 
-export default function Dashboard({ user, initialYm, onOpenPending, onOpenDate, onOpenAnnual, onOpenFixed }) {
+export default function Dashboard({
+  user, initialYm, onOpenPending, onOpenDate, onOpenAnnual, onOpenFixed, onOpenVouchers,
+}) {
   const [ym, setYm] = useState(initialYm ?? thisMonth());
   const [sales, setSales] = useState([]);
   const [expenses, setExpenses] = useState([]);
   const [fixedState, setFixedState] = useState(readLocalFixedExpenses);
+
+  // 증빙(📎) — 달력 날짜 셀에 건수를 보여 주고, 누르면 그날 캡처를 연다.
+  const [vouchers, setVouchers] = useState(() => getVouchers());
+  const [dayProof, setDayProof] = useState(null); // { date, urls, busy }
+  const [dayViewer, setDayViewer] = useState(null); // { files, index }
+  const [voucherEditor, setVoucherEditor] = useState(null);
+
+  useEffect(() => subscribeVouchers(setVouchers), []);
+  useEffect(() => {
+    loadVouchers();
+  }, []);
+
+  const proofsByDate = useMemo(() => {
+    const map = {};
+    vouchers.items.forEach((v) => {
+      map[v.date] = map[v.date] || [];
+      map[v.date].push(v);
+    });
+    return map;
+  }, [vouchers]);
+
+  async function openDayProof(date) {
+    const rows = proofsByDate[date] ?? [];
+    const paths = rows.flatMap((v) => v.files.flatMap((f) => [f.path, f.thumb].filter(Boolean)));
+    setDayProof({ date, urls: {}, busy: paths.length > 0 });
+    if (paths.length === 0) return;
+    const map = await signedUrls(paths);
+    setDayProof((p) => (p && p.date === date ? { ...p, urls: map, busy: false } : p));
+  }
+
+  function dayProofFiles(date) {
+    const rows = proofsByDate[date] ?? [];
+    return rows.flatMap((v) =>
+      v.files.map((f, i) => ({ ...f, label: displayFileName(v, f, i), voucherId: v.id }))
+    );
+  }
 
   useEffect(() => {
     loadFixedExpenses().then(setFixedState);
@@ -147,6 +196,11 @@ export default function Dashboard({ user, initialYm, onOpenPending, onOpenDate, 
               올 한 해 연간정산 보기 →
             </button>
           )}
+          {onOpenVouchers && (
+            <button className="btn sm" type="button" onClick={onOpenVouchers}>
+              📁 증빙보관함
+            </button>
+          )}
           <MonthNav ym={ym} onChange={setYm} />
         </div>
       </div>
@@ -220,6 +274,8 @@ export default function Dashboard({ user, initialYm, onOpenPending, onOpenDate, 
           ))}
           {calendarDays.map((c) => {
             const dateStr = `${ym}-${String(c.day).padStart(2, "0")}`;
+            const proofRows = proofsByDate[dateStr] ?? [];
+            const proofFiles = proofRows.reduce((a, v) => a + v.files.length, 0);
             return (
               <div
                 key={c.day}
@@ -236,7 +292,31 @@ export default function Dashboard({ user, initialYm, onOpenPending, onOpenDate, 
                   }
                 }}
               >
-                <div className="d">{c.day}</div>
+                <div className="cal-day-top">
+                  <span className="d">{c.day}</span>
+                  {proofFiles > 0 && (
+                    <button
+                      type="button"
+                      className="cal-proof"
+                      title={`${dateStr} 증빙 ${proofFiles}장 보기`}
+                      aria-label={`${dateStr} 증빙 ${proofFiles}장 보기`}
+                      onClick={(event) => {
+                        // 날짜 클릭(매출관리 이동)과 겹치지 않게 막는다.
+                        event.stopPropagation();
+                        openDayProof(dateStr);
+                      }}
+                      onKeyDown={(event) => {
+                        event.stopPropagation();
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          openDayProof(dateStr);
+                        }
+                      }}
+                    >
+                      📎{proofFiles > 1 ? ` ${proofFiles}` : ""}
+                    </button>
+                  )}
+                </div>
                 {c.sales > 0 && <div className="cal-sales">+{num(c.sales)}</div>}
                 {c.expense > 0 && <div className="cal-expense">-{num(c.expense)}</div>}
                 {(c.sales > 0 || c.expense > 0) && (
@@ -299,6 +379,119 @@ export default function Dashboard({ user, initialYm, onOpenPending, onOpenDate, 
           <span><span className="dot" style={{ background: "#4a634d" }} />현금 {100 - cardPct}% · {won(stat.cashSum)}</span>
         </div>
       </div>
+
+      {/* 📎 그날의 증빙 — 달력 배지를 누르면 열린다 */}
+      {dayProof && (
+        <div className="overlay" onClick={(e) => e.target === e.currentTarget && setDayProof(null)}>
+          <div className="w95-window w95-editor" role="dialog" aria-label="그날의 증빙">
+            <div className="w95-titlebar">
+              <span className="w95-title">📎 {dayProof.date} 증빙</span>
+              <div className="w95-titlebar-btns">
+                <button type="button" aria-label="닫기" onClick={() => setDayProof(null)}>✕</button>
+              </div>
+            </div>
+            <div className="w95-editor-body">
+              {dayProof.busy && <div className="w95-empty">불러오는 중…</div>}
+              {!dayProof.busy && (proofsByDate[dayProof.date] ?? []).length === 0 && (
+                <div className="w95-empty">이 날짜에 등록된 증빙이 없습니다.</div>
+              )}
+              {!dayProof.busy && (
+                <div className="w95-icon-grid files proof-grid">
+                  {(proofsByDate[dayProof.date] ?? []).map((v) => (
+                    <div key={v.id} className="w95-icon file static">
+                      <button
+                        type="button"
+                        className="w95-thumb-btn"
+                        onClick={() => {
+                          const files = dayProofFiles(dayProof.date);
+                          const at = files.findIndex((f) => f.path === v.files[0]?.path);
+                          setDayViewer({ files, index: at < 0 ? 0 : at });
+                        }}
+                      >
+                        {dayProof.urls[v.files[0]?.thumb] ? (
+                          <img src={dayProof.urls[v.files[0].thumb]} alt={v.title} loading="lazy" />
+                        ) : dayProof.urls[v.files[0]?.path] ? (
+                          <img src={dayProof.urls[v.files[0].path]} alt={v.title} loading="lazy" />
+                        ) : (
+                          <div className="w95-file-icon-paper"><span>📄</span></div>
+                        )}
+                      </button>
+                      {v.files.length > 1 && <span className="w95-badge-count">+{v.files.length - 1}</span>}
+                      <span className="w95-icon-label">{v.title || v.date}</span>
+                      <span className="w95-icon-sub">
+                        {v.expenseId ? "📎 재료비 연결" : "단독"}
+                        {voucherAmountLabel(v) ? ` · ${voucherAmountLabel(v)}` : ""}
+                      </span>
+                      <span className="w95-row-actions">
+                        <button
+                          type="button"
+                          className="w95-link"
+                          onClick={() => {
+                            setVoucherEditor({ voucher: v });
+                            setDayProof(null);
+                          }}
+                        >
+                          수정
+                        </button>
+                        <button
+                          type="button"
+                          className="w95-link danger"
+                          onClick={async () => {
+                            if (!confirm(`'${v.title}' 증빙 ${v.files.length}장을 삭제할까요?`)) return;
+                            const { error } = await updateVouchers((draft) => {
+                              draft.items = draft.items.filter((x) => x.id !== v.id);
+                              return draft;
+                            });
+                            if (error) return alert("동기화 실패: " + error);
+                            await removeVoucherFiles(v.files);
+                            openDayProof(dayProof.date);
+                          }}
+                        >
+                          삭제
+                        </button>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="w95-editor-actions">
+              <button type="button" className="w95-btn" onClick={() => setDayProof(null)}>닫기</button>
+              <button
+                type="button"
+                className="w95-btn w95-btn-default"
+                onClick={() => {
+                  setVoucherEditor({ preset: { date: dayProof.date } });
+                  setDayProof(null);
+                }}
+              >
+                ＋ 증빙 올리기
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {dayViewer && (
+        <VoucherViewer
+          title={dayViewer.files[dayViewer.index]?.label || "증빙"}
+          files={dayViewer.files}
+          urls={dayProof?.urls || {}}
+          startIndex={dayViewer.index}
+          info={[["날짜", dayProof?.date || ""], ["파일", `${dayViewer.index + 1} / ${dayViewer.files.length}장`]]}
+          onClose={() => setDayViewer(null)}
+        />
+      )}
+
+      {voucherEditor && (
+        <VoucherEditor
+          user={user}
+          voucher={voucherEditor.voucher || null}
+          preset={voucherEditor.preset || null}
+          defaultYear={Number((voucherEditor.voucher?.date || voucherEditor.preset?.date || ym).slice(0, 4))}
+          onClose={() => setVoucherEditor(null)}
+        />
+      )}
     </div>
   );
 }

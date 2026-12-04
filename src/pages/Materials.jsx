@@ -2,10 +2,22 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "../lib/supabase";
 import { Modal, MonthNav } from "../components/Ui";
 import { monthRange, onEnter, thisMonth, today, won } from "../lib/utils";
+import {
+  displayFileName,
+  getVouchers,
+  loadVouchers,
+  removeVoucherFiles,
+  signedUrls,
+  subscribeVouchers,
+  updateVouchers,
+  voucherAmountLabel,
+  vouchersForExpense,
+} from "../lib/vouchers";
+import { VoucherEditor, VoucherViewer } from "../components/VoucherDialogs";
 
 const EMPTY = { expense_date: "", category: "", amount: "", memo: "", file: null };
 
-export default function Materials({ user }) {
+export default function Materials({ user, onOpenVouchers }) {
   const [ym, setYm] = useState(thisMonth());
   const [rows, setRows] = useState([]);
   const [cats, setCats] = useState([]);
@@ -15,6 +27,53 @@ export default function Materials({ user }) {
   const [busy, setBusy] = useState(false);
   const [range, setRange] = useState({ from: monthRange(thisMonth()).start, to: today() });
   const [dlBusy, setDlBusy] = useState(false);
+
+  // ── 증빙(📎) ──────────────────────────
+  const [vouchers, setVouchers] = useState(() => getVouchers());
+  const [proof, setProof] = useState(null); // { row, urls, busy }
+  const [proofViewer, setProofViewer] = useState(null); // { files, index }
+  const [voucherEditor, setVoucherEditor] = useState(null); // { preset } | { voucher }
+
+  useEffect(() => subscribeVouchers(setVouchers), []);
+  useEffect(() => {
+    // 다른 기기(폰/PC)에서 올린 증빙도 이 화면에서 보이게 한다.
+    loadVouchers();
+  }, []);
+
+  const linkedProofs = (row) => (row ? vouchersForExpense(vouchers, row.id) : []);
+  const proofCount = (row) =>
+    (row?.receipt_path ? 1 : 0) + linkedProofs(row).length;
+
+  // 📎 버튼을 누르면 그 항목에 연결된 캐처(기존 영수증 + 증빙보관함 사진)를 모아 크게 보여 준다.
+  async function openProof(row) {
+    const rows = linkedProofs(row);
+    const paths = [];
+    if (row.receipt_path) paths.push(row.receipt_path);
+    rows.forEach((v) => v.files.forEach((f) => { paths.push(f.path); if (f.thumb) paths.push(f.thumb); }));
+    setProof({ row, urls: {}, busy: paths.length > 0 });
+    if (paths.length === 0) return;
+    const map = await signedUrls(paths);
+    setProof((p) => (p && p.row?.id === row.id ? { ...p, urls: map, busy: false } : p));
+  }
+
+  // 보기 창에 넣을 파일 목록(기존 영수증 먼저, 그다음 증빙 사진들)
+  function proofFilesOf(row) {
+    if (!row) return [];
+    const files = [];
+    if (row.receipt_path) {
+      files.push({
+        path: row.receipt_path,
+        thumb: "",
+        name: "영수증",
+        label: "영수증 (기존 등록 사진)",
+        type: "image/*",
+      });
+    }
+    linkedProofs(row).forEach((v) => {
+      v.files.forEach((f, i) => files.push({ ...f, label: displayFileName(v, f, i), voucherId: v.id }));
+    });
+    return files;
+  }
 
   const loadCats = useCallback(async () => {
     const { data } = await supabase
@@ -184,6 +243,9 @@ export default function Materials({ user }) {
             {dlBusy ? "다운로드 중…" : "CSV 다운로드"}
           </button>
         </div>
+        <button type="button" className="btn" onClick={() => onOpenVouchers?.()}>
+          📁 증빙보관함
+        </button>
         <button className="btn" onClick={() => setCatModal(true)}>카테고리 관리</button>
         <button
           className="btn primary"
@@ -207,7 +269,7 @@ export default function Materials({ user }) {
         <table className="table">
           <thead>
             <tr>
-              <th>날짜</th><th>품목</th><th>메모</th><th className="r">금액</th><th>영수증</th><th></th>
+              <th>날짜</th><th>품목</th><th>메모</th><th className="r">금액</th><th>증빙</th><th></th>
             </tr>
           </thead>
           <tbody>
@@ -221,11 +283,14 @@ export default function Materials({ user }) {
                 <td className="muted">{r.memo}</td>
                 <td className="r">{won(r.amount)}</td>
                 <td>
-                  {r.receipt_path ? (
-                    <button className="btn sm" onClick={() => viewReceipt(r.receipt_path)}>보기</button>
-                  ) : (
-                    <span className="muted">—</span>
-                  )}
+                  <button
+                    type="button"
+                    className={`btn sm proof-btn ${proofCount(r) ? "has" : ""}`}
+                    onClick={() => openProof(r)}
+                    title="이 항목에 연결된 증빙 캡처 보기 / 추가"
+                  >
+                    📎 증빙{proofCount(r) ? ` ${proofCount(r)}` : ""}
+                  </button>
                 </td>
                 <td className="r" style={{ whiteSpace: "nowrap" }}>
                   <button
@@ -332,6 +397,169 @@ export default function Materials({ user }) {
             </button>
           </div>
         </Modal>
+      )}
+
+      {/* 📎 증빙 창 — 이 재료비 항목에 연결된 캐처 모아 보기 */}
+      {proof && (
+        <div className="overlay" onClick={(e) => e.target === e.currentTarget && setProof(null)}>
+          <div className="w95-window w95-editor" role="dialog" aria-label="이 항목의 증빙">
+            <div className="w95-titlebar">
+              <span className="w95-title">
+                📎 증빙 — {proof.row.expense_date} · {proof.row.category}
+                {proof.row.amount ? ` · ${won(proof.row.amount)}` : ""}
+              </span>
+              <div className="w95-titlebar-btns">
+                <button type="button" aria-label="닫기" onClick={() => setProof(null)}>✕</button>
+              </div>
+            </div>
+            <div className="w95-editor-body">
+              {proof.row.memo && <div className="w95-hint">메모: {proof.row.memo}</div>}
+              {proof.busy && <div className="w95-empty">불러오는 중…</div>}
+
+              {!proof.busy && proofFilesOf(proof.row).length === 0 && (
+                <div className="w95-empty">
+                  연결된 증빙이 없습니다.
+                  <br />
+                  현금 결제로 영수증이 없어도 이체내역·DM·거래명세서 캐처를 올려 두면 됩니다.
+                </div>
+              )}
+
+              {!proof.busy && (
+                <div className="w95-icon-grid files proof-grid">
+                  {proof.row.receipt_path && (
+                    <div className="w95-icon file static">
+                      <button
+                        type="button"
+                        className="w95-thumb-btn"
+                        onClick={() => {
+                          const files = proofFilesOf(proof.row);
+                          setProofViewer({ files, index: 0 });
+                        }}
+                      >
+                        {proof.urls[proof.row.receipt_path] ? (
+                          <img src={proof.urls[proof.row.receipt_path]} alt="영수증" loading="lazy" />
+                        ) : (
+                          <div className="w95-file-icon-paper"><span>📄</span></div>
+                        )}
+                      </button>
+                      <span className="w95-icon-label">영수증 (기존)</span>
+                      <button
+                        type="button"
+                        className="w95-link"
+                        onClick={() => viewReceipt(proof.row.receipt_path)}
+                      >
+                        원본 열기
+                      </button>
+                    </div>
+                  )}
+
+                  {linkedProofs(proof.row).map((v) => (
+                    <div key={v.id} className="w95-icon file static">
+                      <button
+                        type="button"
+                        className="w95-thumb-btn"
+                        onClick={() => {
+                          const files = proofFilesOf(proof.row);
+                          const firstOfVoucher = v.files[0];
+                          const at = files.findIndex((f) => f.path === firstOfVoucher?.path);
+                          setProofViewer({ files, index: at < 0 ? 0 : at });
+                        }}
+                      >
+                        {proof.urls[v.files[0]?.thumb] ? (
+                          <img src={proof.urls[v.files[0].thumb]} alt={v.title} loading="lazy" />
+                        ) : proof.urls[v.files[0]?.path] ? (
+                          <img src={proof.urls[v.files[0].path]} alt={v.title} loading="lazy" />
+                        ) : (
+                          <div className="w95-file-icon-paper"><span>📄</span></div>
+                        )}
+                      </button>
+                      {v.files.length > 1 && <span className="w95-badge-count">+{v.files.length - 1}</span>}
+                      <span className="w95-icon-label">{v.title || v.date}</span>
+                      <span className="w95-icon-sub">
+                        {v.date}
+                        {voucherAmountLabel(v) ? ` · ${voucherAmountLabel(v)}` : ""}
+                      </span>
+                      <span className="w95-row-actions">
+                        <button
+                          type="button"
+                          className="w95-link"
+                          onClick={() => {
+                            setVoucherEditor({ voucher: v });
+                            setProof(null);
+                          }}
+                        >
+                          수정
+                        </button>
+                        <button
+                          type="button"
+                          className="w95-link danger"
+                          onClick={async () => {
+                            if (!confirm(`'${v.title}' 증빙 ${v.files.length}장을 삭제할까요?`)) return;
+                            const { error } = await updateVouchers((draft) => {
+                              draft.items = draft.items.filter((x) => x.id !== v.id);
+                              return draft;
+                            });
+                            if (error) return alert("동기화 실패: " + error);
+                            await removeVoucherFiles(v.files);
+                            openProof(proof.row);
+                          }}
+                        >
+                          삭제
+                        </button>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="w95-editor-actions">
+              <button type="button" className="w95-btn" onClick={() => setProof(null)}>닫기</button>
+              <button
+                type="button"
+                className="w95-btn w95-btn-default"
+                onClick={() => {
+                  setVoucherEditor({
+                    preset: {
+                      expenseId: proof.row.id,
+                      date: proof.row.expense_date,
+                      title: [proof.row.category, proof.row.memo].filter(Boolean).join(" "),
+                      amount: proof.row.amount,
+                      memo: "",
+                    },
+                  });
+                  setProof(null);
+                }}
+              >
+                ＋ 캐처 추가
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {proofViewer && (
+        <VoucherViewer
+          title={`${proofViewer.files[proofViewer.index]?.label || "증빙"}`}
+          files={proofViewer.files}
+          urls={proof?.urls || {}}
+          startIndex={proofViewer.index}
+          info={[
+            ["재료비", `${proof?.row?.expense_date || ""} · ${proof?.row?.category || ""}`],
+            ["금액", proof?.row?.amount ? won(proof.row.amount) : ""],
+            ["파일", `${proofViewer.index + 1} / ${proofViewer.files.length}장`],
+          ]}
+          onClose={() => setProofViewer(null)}
+        />
+      )}
+
+      {voucherEditor && (
+        <VoucherEditor
+          user={user}
+          voucher={voucherEditor.voucher || null}
+          preset={voucherEditor.preset || null}
+          defaultYear={Number((voucherEditor.voucher?.date || voucherEditor.preset?.date || today()).slice(0, 4))}
+          onClose={() => setVoucherEditor(null)}
+        />
       )}
     </div>
   );

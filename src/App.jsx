@@ -11,11 +11,13 @@ import Ledger from "./pages/Ledger";
 import Quote from "./pages/Quote";
 import Visits from "./pages/Visits";
 import Annual from "./pages/Annual";
+import Vouchers from "./pages/Vouchers";
 
 const TABS = [
   { key: "home", label: "홈" },
   { key: "sales", label: "매출관리" },
   { key: "materials", label: "재료비관리" },
+  { key: "vouchers", label: "📁 증빙보관함" },
   { key: "ledger", label: "가계부" },
   { key: "quote", label: "견적" },
   { key: "visits", label: "방문예정" },
@@ -152,6 +154,7 @@ export default function App() {
             setTab("sales");
           }}
           onOpenAnnual={() => setTab("annual")}
+          onOpenVouchers={() => setTab("vouchers")}
           onOpenFixed={() => setTab("ledger")}
         />
       )}
@@ -164,7 +167,10 @@ export default function App() {
           focusPending={salesRequest?.filter === "pending"}
         />
       )}
-      {tab === "materials" && <Materials user={user} />}
+      {tab === "materials" && (
+        <Materials user={user} onOpenVouchers={() => setTab("vouchers")} />
+      )}
+      {tab === "vouchers" && <Vouchers user={user} />}
       {tab === "ledger" && <Ledger user={user} />}
       {tab === "quote" && <Quote user={user} />}
       {tab === "visits" && <Visits user={user} />}
