@@ -270,27 +270,21 @@ async function makeThumb(file) {
 
 // Supabase Storage 게이트웨이는 큰 Authorization 헤더를 400으로 막는다.
 // 계정 설정(user_metadata)이 토큰에 들어가 커졌을 때가 그렇다. 업로드 전에 한 번 정리한다.
-const SAFE_TOKEN_CHARS = 12000;
-let lastUploadNote = "";
+// 실측: 15,000자는 통과, 16,000자부터 'Request Header Fields Too Large'.
+const SAFE_TOKEN_CHARS = 15000;
 
 async function ensureUploadableSession() {
   const { data } = await supabase.auth.getSession();
   let token = data?.session?.access_token || "";
   if (token.length <= SAFE_TOKEN_CHARS) return true;
-  const before = token.length;
-  let note = "";
   try {
+    // 설정을 압축해 올리고, 그 설정이 반영된 토큰으로 갱신한 뒤 다시 확인한다.
     await syncQuotePrefs();
-    const { data: now } = await supabase.auth.getUser();
-    const raw = now?.user?.user_metadata?.quote_prefs_v1;
-    note = ` prefs=${raw ? (typeof raw.z === "string" ? "packed" : "raw") : "none"}`;
-    const { data: refreshed, error: rerr } = await supabase.auth.refreshSession();
+    const { data: refreshed } = await supabase.auth.refreshSession();
     token = refreshed?.session?.access_token || token;
-    if (rerr) note += ` rerr=${rerr.message}`;
-  } catch (e) {
-    note += ` err=${e?.message || e}`;
+  } catch {
+    // 아래 길이 확인에서 걸린다.
   }
-  lastUploadNote = `token ${before}→${token.length}${note}`;
   return token.length <= SAFE_TOKEN_CHARS;
 }
 
@@ -298,7 +292,7 @@ export async function uploadVoucherFiles(userId, files) {
   const ready = await ensureUploadableSession();
   if (!ready) {
     throw new Error(
-      `계정 설정(견적 설정)이 커서 사진 업로드가 막혔습니다. [${lastUploadNote}]`
+      "계정 설정(견적 설정)이 커서 사진 업로드가 막혔습니다. 견적 탭을 한 번 열었다가 다시 시도해 주세요."
     );
   }
   const list = Array.from(files || []).slice(0, MAX_FILES);
