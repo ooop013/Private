@@ -221,8 +221,10 @@ export async function uploadVoucherFiles(userId, files) {
   const out = [];
   for (const file of list) {
     const ext = (file.name?.includes(".") ? file.name.split(".").pop() : "jpg").toLowerCase();
+    // 기존 영수증 사진과 같은 저장 모양새(`${user_id}/파일`)를 쓴다.
+    // `receipts` 버킷의 저장 정책이 이 모양으로만 열려 있어, 하위 폴더를 만들면 400으로 막힌다.
     const id = crypto.randomUUID();
-    const path = `${userId}/vouchers/${id}.${ext}`;
+    const path = `${userId}/${id}.${ext}`;
     const up = await supabase.storage.from(VOUCHER_BUCKET).upload(path, file, {
       contentType: file.type || undefined,
       upsert: false,
@@ -233,7 +235,7 @@ export async function uploadVoucherFiles(userId, files) {
     let thumb = "";
     const blob = await makeThumb(file);
     if (blob) {
-      const thumbPath = `${userId}/vouchers/thumbs/${id}.jpg`;
+      const thumbPath = `${userId}/thumb_${id}.jpg`;
       const t = await supabase.storage
         .from(VOUCHER_BUCKET)
         .upload(thumbPath, blob, { contentType: "image/jpeg", upsert: true });
