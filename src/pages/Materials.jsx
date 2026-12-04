@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "../lib/supabase";
 import { Modal, YearNav } from "../components/Ui";
 import { onEnter, thisYear, today, won } from "../lib/utils";
@@ -25,6 +25,8 @@ export default function Materials({ user, onOpenVouchers }) {
   const [year, setYear] = useState(thisYear());
   const [month, setMonth] = useState("all"); // "all" | "01" ~ "12"
   const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const reqRef = useRef(0);
   const [cats, setCats] = useState([]);
   const [modal, setModal] = useState(null);
   const [catModal, setCatModal] = useState(false);
@@ -90,6 +92,8 @@ export default function Materials({ user, onOpenVouchers }) {
 
   // 한 해치를 한 번에 불러온다. (목록이 하루 1,000건을 넘어도 빠지지 않게 나눠 받는다)
   const load = useCallback(async () => {
+    const token = ++reqRef.current;
+    setLoading(true);
     const collected = [];
     for (let from = 0; ; from += 1000) {
       const { data, error } = await supabase
@@ -108,13 +112,18 @@ export default function Materials({ user, onOpenVouchers }) {
       collected.push(...(data ?? []));
       if (!data || data.length < 1000) break;
     }
+    // 연도를 빠르게 바뀌었을 때 먼젓번 응답이 나중에 도착해 덮어쓰지 않게 한다.
+    if (token !== reqRef.current) return;
     setRows(collected);
+    setLoading(false);
   }, [year]);
 
   function changeYear(next) {
+    if (next === year) return;
     setYear(next);
     setMonth("all");
     setRange(yearRange(next));
+    setRows([]); // 새 연도 데이터를 받기 전까지 앞 연도 내역을 남겨 두지 않는다.
   }
 
   useEffect(() => {
@@ -323,17 +332,17 @@ export default function Materials({ user, onOpenVouchers }) {
       <div className="stat-grid">
         <div className="stat-card">
           <div className="label">{year}년 재료비 합계</div>
-          <div className="value">{won(total)}</div>
-          <div className="sub">전체 {rows.length}건</div>
+          <div className="value">{loading ? "…" : won(total)}</div>
+          <div className="sub">{loading ? "불러오는 중…" : `전체 ${rows.length}건`}</div>
         </div>
         <div className="stat-card">
           <div className="label">지출 있는 달</div>
-          <div className="value">{activeMonthCount}개월</div>
+          <div className="value">{loading ? "…" : `${activeMonthCount}개월`}</div>
           <div className="sub">한 달 평균 {won(monthAverage)}</div>
         </div>
         <div className="stat-card">
           <div className="label">가장 많이 쓴 품목</div>
-          <div className="value">{topCat ? topCat.name : "—"}</div>
+          <div className="value">{loading ? "…" : topCat ? topCat.name : "—"}</div>
           <div className="sub">
             {topCat ? `${won(topCat.amount)} · ${topCat.count}건` : "내역이 없습니다"}
           </div>
@@ -416,7 +425,10 @@ export default function Materials({ user, onOpenVouchers }) {
             </tr>
           </thead>
           <tbody>
-            {visibleRows.length === 0 && (
+            {loading && (
+              <tr><td colSpan={6} className="empty">불러오는 중…</td></tr>
+            )}
+            {!loading && visibleRows.length === 0 && (
               <tr>
                 <td colSpan={6} className="empty">
                   {year}년{month === "all" ? "" : ` ${Number(month)}월`}에 등록된 재료비가 없습니다.
