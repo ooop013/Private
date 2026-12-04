@@ -243,7 +243,7 @@ export default function Materials({ user, onOpenVouchers }) {
             {dlBusy ? "다운로드 중…" : "CSV 다운로드"}
           </button>
         </div>
-        <button type="button" className="btn" onClick={() => onOpenVouchers?.()}>
+        <button type="button" className="btn sm" onClick={() => onOpenVouchers?.()}>
           📁 증빙보관함
         </button>
         <button className="btn" onClick={() => setCatModal(true)}>카테고리 관리</button>

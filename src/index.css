@@ -1897,8 +1897,8 @@ textarea.w95-input { min-height: 64px; resize: vertical; }
 }
 .w95-icon-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(116px, 1fr));
-  gap: 4px;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 6px;
 }
 .w95-icon {
   position: relative;
@@ -1935,8 +1935,8 @@ textarea.w95-input { min-height: 64px; resize: vertical; }
 .w95-folder-svg { display: block; filter: drop-shadow(1px 1px 0 rgba(0,0,0,0.18)); }
 .w95-file-icon-img {
   position: relative;
-  width: 64px;
-  height: 52px;
+  width: 92px;
+  height: 70px;
   background: #ffffff;
   border: 1px solid #808080;
   box-shadow: 1px 1px 0 #c0c0c0;
@@ -1946,7 +1946,7 @@ textarea.w95-input { min-height: 64px; resize: vertical; }
   justify-content: center;
 }
 .w95-file-icon-img img { width: 100%; height: 100%; object-fit: cover; object-position: top center; }
-.w95-file-icon-paper { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; font-size: 22px; background: repeating-linear-gradient(180deg, #fff 0 6px, #f2f2f2 6px 7px); }
+.w95-file-icon-paper { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; font-size: 26px; background: repeating-linear-gradient(180deg, #fff 0 6px, #f2f2f2 6px 7px); }
 .w95-file-fold {
   position: absolute;
   top: 0;
@@ -1971,7 +1971,7 @@ textarea.w95-input { min-height: 64px; resize: vertical; }
 }
 .w95-thumb-btn {
   width: 100%;
-  height: 84px;
+  height: 112px;
   padding: 0;
   background: #ffffff;
   border: 2px solid;
