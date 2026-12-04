@@ -10,7 +10,12 @@ export const DEFAULT_FIXED_ITEMS = [
 
 // 가게세는 계약 변경으로 달마다 금액이 다르다.
 // 규칙(기간)으로 기본값을 잡고, 특정 월만 따로 고칠 수 있다(shopRentByMonth).
+// 2024년은 개업 전(1~10월) 0원, 개업한 11~12월은 2025년과 같은 99만 원.
+export const RENT_RULES_VERSION = 2;
+
 export const DEFAULT_SHOP_RENT_PERIODS = [
+  { from: "2024-01", to: "2024-10", amount: 0, label: "2024-01~2024-10 (개업 전)" },
+  { from: "2024-11", to: "2024-12", amount: 990000, label: "2024-11~2024-12" },
   { from: "2025-01", to: "2026-03", amount: 990000, label: "2025-01~2026-03" },
   { from: "2026-04", to: "2026-05", amount: 902000, label: "2026-04~2026-05" },
   { from: "2026-06", to: "", amount: 770000, label: "2026-06~" },
@@ -59,6 +64,7 @@ export function defaultFixedState() {
     utilities: {},
     shopRentPeriods: DEFAULT_SHOP_RENT_PERIODS.map((p) => ({ ...p })),
     shopRentByMonth: {},
+    rentRulesVersion: RENT_RULES_VERSION,
     deductions: { ...DEFAULT_DEDUCTION_PREFS },
     updatedAt: 0,
   };
@@ -107,11 +113,19 @@ function normalizeState(raw) {
     ...(raw.deductions && typeof raw.deductions === "object" ? raw.deductions : {}),
   };
 
+  // 기간 규칙은 코드 기본값이 바뀔 때(버전이 올라갈 때) 새 기본값으로 한 번 교체한다.
+  // 공과금·월별 예외·체크 설정은 그대로 둔다.
+  const storedRulesVersion = Number(raw.rentRulesVersion) || 1;
+  const shopRentPeriods = storedRulesVersion < RENT_RULES_VERSION
+    ? DEFAULT_SHOP_RENT_PERIODS.map((p) => ({ ...p }))
+    : normalizePeriods(raw.shopRentPeriods);
+
   return {
     items,
     utilities,
-    shopRentPeriods: normalizePeriods(raw.shopRentPeriods),
+    shopRentPeriods,
     shopRentByMonth: normalizeRentByMonth(raw.shopRentByMonth),
+    rentRulesVersion: RENT_RULES_VERSION,
     deductions,
     updatedAt: Number(raw.updatedAt) || 0,
   };

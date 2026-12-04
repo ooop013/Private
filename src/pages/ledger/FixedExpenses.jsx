@@ -104,8 +104,8 @@ export default function FixedExpenses() {
   }
 
   async function savePeriodAmount(from) {
-    const amt = Math.max(0, Math.round(Number(periodAmounts[from]) || 0));
-    if (amt <= 0) return alert("금액을 입력하세요.");
+    const amt = Math.round(Number(periodAmounts[from]) || 0);
+    if (amt < 0) return alert("0원 이상을 입력하세요.");
     const nextPeriods = (state.shopRentPeriods || []).map((p) =>
       p.from === from ? { ...p, amount: amt } : p
     );
