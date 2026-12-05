@@ -11,6 +11,7 @@ export default function ProfitDeductionChips({
   const {
     material = 0,
     shopRent = 770000,
+    otherFixed = 0,
     utility = 0,
     homeRent = 504000,
     living = 0,
@@ -101,9 +102,9 @@ export default function ProfitDeductionChips({
           type="button"
           className={`chip sm ${deductions.shopRent ? "on" : ""}`}
           onClick={() => toggle("shopRent")}
-          title="가게세(77만 원) 차감 여부"
+          title="가게세 + 기타 고정지출(인터넷 등) 차감 여부"
         >
-          {deductions.shopRent ? "✓" : "+"} 가게세 {won(shopRent)}
+          {deductions.shopRent ? "✓" : "+"} {otherFixed > 0 ? "가게세+기타" : "가게세"} {won(shopRent + otherFixed)}
         </button>
 
         <button

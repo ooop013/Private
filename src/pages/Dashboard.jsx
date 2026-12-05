@@ -258,6 +258,7 @@ export default function Dashboard({
         amounts={{
           material: stat.material,
           shopRent: stat.fixedSummary.shopRent,
+          otherFixed: stat.fixedSummary.otherFixed,
           utility: stat.fixedSummary.utility,
           homeRent: stat.fixedSummary.homeRent,
           living: stat.ledgerExpense,
