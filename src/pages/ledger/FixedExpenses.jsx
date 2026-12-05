@@ -170,8 +170,15 @@ export default function FixedExpenses() {
   async function saveMonthRange() {
     const item = (state.items || []).find((row) => row.id === activeItemId);
     if (!item) return alert("항목을 고르세요.");
-    const from = formFrom.trim();
-    const to = formTo.trim();
+    // 2025-1 · 2025.01 · 202501 처럼 넣어도 2025-01 로 맞춰 준다.
+    const toYm = (value) => {
+      const raw = String(value ?? "").trim().replace(/[./]/g, "-").replace(/\s/g, "");
+      if (/^\d{6}$/.test(raw)) return `${raw.slice(0, 4)}-${raw.slice(4)}`;
+      if (/^(\d{4})-(\d)$/.test(raw)) return `${raw.slice(0, 4)}-0${raw.slice(5)}`;
+      return raw;
+    };
+    const from = toYm(formFrom);
+    const to = toYm(formTo);
     if (!isYm(from)) return alert("시작월을 2025-01 처럼 넣어 주세요.");
     if (to && !isYm(to)) return alert("종료월을 2026-10 처럼 넣어 주세요. 한 달만 바꿀 땐 비워 두면 돼요.");
     if (to && to < from) return alert("종료월이 시작월보다 앞이에요.");
@@ -472,22 +479,26 @@ export default function FixedExpenses() {
           </select>
           <input
             className="input sm"
-            type="month"
-            style={{ width: 150 }}
+            type="text"
+            inputMode="numeric"
+            style={{ width: 130 }}
             aria-label="시작월"
-            placeholder="시작월"
+            placeholder="시작월 2025-01"
+            maxLength={7}
             value={formFrom}
-            onChange={(e) => setFormFrom(e.target.value)}
+            onChange={(e) => setFormFrom(e.target.value.trim())}
           />
           <span className="muted">~</span>
           <input
             className="input sm"
-            type="month"
+            type="text"
+            inputMode="numeric"
             style={{ width: 150 }}
             aria-label="종료월"
             placeholder="종료월 (비우면 한 달)"
+            maxLength={7}
             value={formTo}
-            onChange={(e) => setFormTo(e.target.value)}
+            onChange={(e) => setFormTo(e.target.value.trim())}
           />
           <input
             className="input sm"
