@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MonthNav } from "../../components/Ui";
 import {
+  UTILITY_CATEGORIES,
+  UTILITY_KEYS,
   applyMonthRange,
   getMonthFixedSummary,
   isHomeRentItem,
@@ -11,17 +12,23 @@ import {
   loadFixedExpenses,
   readLocalFixedExpenses,
   removeMonthOverride,
+  removeUtilityMonth,
   saveFixedExpenses,
+  setUtilityAmount,
 } from "../../lib/fixedExpenses";
 import { num, onEnter, thisMonth, won } from "../../lib/utils";
 
 const ALL_YEARS = "전체";
+const UTILITY_LABEL = Object.fromEntries(UTILITY_CATEGORIES.map((c) => [c.key, c.label]));
+const UTILITY_EMOJI = Object.fromEntries(UTILITY_CATEGORIES.map((c) => [c.key, c.emoji]));
+const MONTHS = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, "0"));
 
 export default function FixedExpenses() {
   const [ym, setYm] = useState(thisMonth());
   const [state, setState] = useState(readLocalFixedExpenses);
-  const [utilAmount, setUtilAmount] = useState("");
-  const [utilMemo, setUtilMemo] = useState("");
+  const [utilKey, setUtilKey] = useState("shopElec");
+  // 입력 중인 금액. null이면 그 달·그 항목의 저장값을 그대로 보여 준다.
+  const [utilDraft, setUtilDraft] = useState(null);
   const [newName, setNewName] = useState("");
   const [newAmount, setNewAmount] = useState("");
   const [newCategory, setNewCategory] = useState("shop");
@@ -36,6 +43,7 @@ export default function FixedExpenses() {
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
   const formRef = useRef(null);
+  const utilFormRef = useRef(null);
 
   const syncFromRemote = useCallback(async () => {
     const loaded = await loadFixedExpenses();
@@ -46,21 +54,27 @@ export default function FixedExpenses() {
     syncFromRemote();
   }, [syncFromRemote]);
 
-  // 월이 바뀌거나 상태가 바뀔 때 공과금 입력칸을 현재 월 값으로 맞춘다.
-  useEffect(() => {
-    const entry = state.utilities?.[ym];
-    setUtilAmount(entry && entry.amount > 0 ? String(entry.amount) : "");
-    setUtilMemo(entry?.memo ?? "");
-  }, [ym, state]);
-
+  // 월·항목이 바뀌거나 상태가 바뀌면 입력칸은 저장값을 보여 준다(입력 중 초안은 지운다).
   const summary = useMemo(() => getMonthFixedSummary(state, ym), [state, ym]);
   const overrides = useMemo(() => listMonthOverrides(state), [state]);
+  const utilEntry = state.utilities?.[ym] || null;
+  const currentUtilAmount = Number(utilEntry?.[utilKey] || 0);
+  const currentUtilLabel = UTILITY_LABEL[utilKey] || utilKey;
+  const utilAmount = utilDraft ?? (currentUtilAmount > 0 ? String(currentUtilAmount) : "");
 
   const years = useMemo(() => {
     const set = new Set(overrides.map((row) => row.ym.slice(0, 4)));
     set.add(ym.slice(0, 4));
     return Array.from(set).sort((a, b) => b.localeCompare(a));
   }, [overrides, ym]);
+
+  // 입력폼 연도 목록: 올해 앞뒤 해 + 입력된 달이 있는 해
+  const utilYears = useMemo(() => {
+    const base = Number(thisMonth().slice(0, 4));
+    const set = new Set([String(base + 1), String(base), String(base - 1), ym.slice(0, 4)]);
+    Object.keys(state.utilities || {}).forEach((key) => set.add(key.slice(0, 4)));
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [state.utilities, ym]);
 
   const shownOverrides = useMemo(
     () => (yearFilter === ALL_YEARS
@@ -76,7 +90,7 @@ export default function FixedExpenses() {
 
   const utilityHistory = useMemo(() => {
     return Object.entries(state.utilities || {})
-      .filter(([, val]) => Number(val?.amount || 0) > 0)
+      .filter(([, val]) => UTILITY_KEYS.some((key) => Number(val?.[key] || 0) > 0))
       .sort(([a], [b]) => b.localeCompare(a));
   }, [state.utilities]);
 
@@ -94,17 +108,28 @@ export default function FixedExpenses() {
   }
 
   async function saveUtility() {
-    const amt = Math.max(0, Math.round(Number(utilAmount) || 0));
-    const nextUtilities = { ...(state.utilities || {}) };
-    if (amt === 0 && !utilMemo.trim()) {
-      delete nextUtilities[ym];
-    } else {
-      nextUtilities[ym] = { amount: amt, memo: utilMemo.trim() };
+    const raw = String(utilAmount ?? "").trim();
+    const amt = Math.max(0, Math.round(Number(raw) || 0));
+    if (raw === "" || amt === 0) {
+      if (currentUtilAmount <= 0) {
+        setNotice(`${ym} ${currentUtilLabel}에 등록할 금액을 입력해 주세요.`);
+        return;
+      }
+      const next = setUtilityAmount(state, ym, utilKey, 0);
+      await persist(
+        next,
+        `${ym} ${currentUtilLabel} ${won(currentUtilAmount)}을(를) 지웠어요.`
+      );
+      setUtilDraft(null);
+      return;
     }
+    const next = setUtilityAmount(state, ym, utilKey, amt);
+    const verb = currentUtilAmount > 0 ? "수정" : "등록";
     await persist(
-      { ...state, utilities: nextUtilities },
-      `${ym} 공과금 ${won(amt)}이 저장되어 순이익에 반영되었어요.`
+      next,
+      `${ym} ${UTILITY_EMOJI[utilKey] || ""} ${currentUtilLabel} ${won(amt)} ${verb} 완료! 순이익에 바로 반영돼요.`
     );
+    setUtilDraft(null);
   }
 
   async function addFixedItem() {
@@ -161,10 +186,16 @@ export default function FixedExpenses() {
   }
 
   async function removeUtility(targetYm) {
-    if (!confirm(`${targetYm} 공과금 내역을 삭제할까요?`)) return;
-    const nextUtilities = { ...(state.utilities || {}) };
-    delete nextUtilities[targetYm];
-    await persist({ ...state, utilities: nextUtilities }, `${targetYm} 공과금이 삭제되었어요.`);
+    if (!confirm(`${targetYm} 전기세·관리비 내역을 전부 삭제할까요?`)) return;
+    await persist(removeUtilityMonth(state, targetYm), `${targetYm} 전기세·관리비 내역이 삭제되었어요.`);
+  }
+
+  function loadUtilityRow(monthKey, entry) {
+    setYm(monthKey);
+    const firstKey = UTILITY_KEYS.find((key) => Number(entry?.[key] || 0) > 0);
+    if (firstKey) setUtilKey(firstKey);
+    setUtilDraft(null);
+    utilFormRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
   }
 
   async function saveMonthRange() {
@@ -220,13 +251,22 @@ export default function FixedExpenses() {
   const shopLines = summary.lines.filter((line) => line.shop && line.enabled);
   const personalLines = summary.lines.filter((line) => !line.shop && line.enabled);
   const itemSummary = (lines) =>
-    lines.length === 0 ? "없음" : lines.map((line) => `${line.name} ${num(line.monthAmount)}`).join(" · ");
+    lines.map((line) => `${line.name} ${num(line.monthAmount)}`).join(" · ");
+  const utilSummary = (keys, source) =>
+    keys
+      .map((key) => ({ key, amount: Number(source?.[key] || 0) }))
+      .filter((row) => row.amount > 0)
+      .map((row) => `${UTILITY_LABEL[row.key]} ${num(row.amount)}`)
+      .join(" · ");
+  const joinParts = (...parts) => parts.filter(Boolean).join(" · ") || "없음";
 
   return (
     <>
       <div className="page-head">
         <h1 className="page-title">고정지출 관리</h1>
-        <MonthNav ym={ym} onChange={setYm} />
+        <div className="muted" style={{ fontSize: "12px", marginLeft: "auto" }}>
+          {ym.replace("-", "년 ")}월 기준
+        </div>
       </div>
 
       {notice && (
@@ -246,59 +286,104 @@ export default function FixedExpenses() {
 
       <div className="stat-grid">
         <div className="stat-card">
-          <div className="label">{ym} 총 고정지출 (항목 {summary.itemCount}건 + 공과금)</div>
+          <div className="label">{ym} 총 고정지출 (항목 {summary.itemCount}건 + 전기·관리비)</div>
           <div className="value warn">{won(summary.total)}</div>
           <div className="sub">
-            항목 {won(summary.fixedBase)} + 공과금 {won(summary.utility)}
+            항목 {won(summary.fixedBase)} + 전기·관리비 {won(summary.utility)}
           </div>
         </div>
         <div className="stat-card">
-          <div className="label">🏢 샵 고정지출 (가게세 + 기타 + 공과금)</div>
-          <div className="value">{won(summary.shopFixed + summary.utility)}</div>
+          <div className="label">🏢 샵 고정지출 (가게세 + 기타 + 가게 전기·관리비)</div>
+          <div className="value">{won(summary.shopFixed + summary.shopUtility)}</div>
           <div className="sub">
-            {itemSummary(shopLines)}
-            {summary.utility > 0 ? ` · 공과금 ${num(summary.utility)}` : ""}
+            {joinParts(itemSummary(shopLines), utilSummary(["shopElec", "shopMgmt"], utilEntry))}
           </div>
         </div>
         <div className="stat-card">
-          <div className="label">🏠 개인 고정지출</div>
-          <div className="value">{won(summary.personalFixed)}</div>
-          <div className="sub">{itemSummary(personalLines)}</div>
+          <div className="label">🏠 개인 고정지출 (집월세 + 집 전기·관리비)</div>
+          <div className="value">{won(summary.personalFixed + summary.homeUtility)}</div>
+          <div className="sub">
+            {joinParts(itemSummary(personalLines), utilSummary(["homeElec", "homeMgmt"], utilEntry))}
+          </div>
         </div>
       </div>
 
-      <div className="panel">
-        <h3>{ym} 공과금 입력</h3>
+      <div className="panel" ref={utilFormRef}>
+        <h3>● ● ● {ym.replace("-", ".")} 전기세 · 관리비 입력</h3>
         <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+          <select
+            className="input"
+            style={{ width: 108 }}
+            aria-label="입력 연도"
+            value={ym.slice(0, 4)}
+            onChange={(e) => {
+              setYm(`${e.target.value}-${ym.slice(5, 7)}`);
+              setUtilDraft(null);
+            }}
+          >
+            {utilYears.map((year) => (
+              <option key={year} value={year}>
+                {year}년
+              </option>
+            ))}
+          </select>
+          <select
+            className="input"
+            style={{ width: 88 }}
+            aria-label="입력 월"
+            value={ym.slice(5, 7)}
+            onChange={(e) => {
+              setYm(`${ym.slice(0, 4)}-${e.target.value}`);
+              setUtilDraft(null);
+            }}
+          >
+            {MONTHS.map((month) => (
+              <option key={month} value={month}>
+                {Number(month)}월
+              </option>
+            ))}
+          </select>
+          <select
+            className="input"
+            style={{ flex: "1 1 190px", minWidth: 170 }}
+            aria-label="전기세·관리비 항목"
+            value={utilKey}
+            onChange={(e) => {
+              setUtilKey(e.target.value);
+              setUtilDraft(null);
+            }}
+          >
+            {UTILITY_CATEGORIES.map((category) => (
+              <option key={category.key} value={category.key}>
+                {category.emoji} {category.label} {category.deductible ? "(비용처리 O)" : "(비용처리 X)"}
+              </option>
+            ))}
+          </select>
           <input
             className="input"
             type="number"
-            placeholder="공과금 합계 (원)"
-            style={{ width: 170 }}
+            inputMode="numeric"
+            placeholder="금액 (원)"
+            style={{ width: 160 }}
+            aria-label="전기세·관리비 금액"
             value={utilAmount}
-            onChange={(e) => setUtilAmount(e.target.value)}
-            onKeyDown={(e) => onEnter(e, saveUtility)}
-          />
-          <input
-            className="input"
-            type="text"
-            placeholder="메모 (예: 전기 4만 + 가스 3만)"
-            style={{ flex: "1 1 200px", minWidth: 0 }}
-            value={utilMemo}
-            onChange={(e) => setUtilMemo(e.target.value)}
+            onChange={(e) => setUtilDraft(e.target.value)}
             onKeyDown={(e) => onEnter(e, saveUtility)}
           />
           <button className="btn primary" type="button" onClick={saveUtility} disabled={saving}>
-            {saving ? "저장 중…" : "공과금 저장"}
+            {saving ? "저장 중…" : currentUtilAmount > 0 ? "수정" : "등록"}
           </button>
         </div>
         <div className="muted" style={{ fontSize: "11.5px", marginTop: "8px" }}>
-          매달 금액이 다른 공과금을 여기에 입력하면 홈 화면과 연간정산의 {ym} 순이익에서 바로 차감됩니다.
+          {currentUtilAmount > 0
+            ? `${ym} ${UTILITY_EMOJI[utilKey]} ${currentUtilLabel} ${won(currentUtilAmount)}이 이미 입력돼 있어요. 금액을 고쳐 저장하면 수정되고, 비우고 누르면 지워져요.`
+            : `${ym} ${UTILITY_EMOJI[utilKey]} ${currentUtilLabel} 금액을 넣고 등록하면 홈·연간정산 ${ym} 순이익에 바로 반영돼요.`}
+          {" "}가게전기세·가게관리비는 🏢 비용처리(샵 순이익에서 차감), 집전기세·집관리비는 🏠 비용처리 X(최종 순수익에서만 차감)예요.
         </div>
       </div>
 
       <div className="panel">
-        <h3>매달 고정 지출 항목</h3>
+        <h3>● ● ● 매달 고정 지출 항목</h3>
         <div style={{ overflowX: "auto" }}>
           <table className="table stack">
             <thead>
@@ -459,7 +544,7 @@ export default function FixedExpenses() {
       </div>
 
       <div className="panel" ref={formRef}>
-        <h3>달별 금액 (그 달만 다른 금액)</h3>
+        <h3>● ● ● 달별 금액 (그 달만 다른 금액)</h3>
         <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
           <select
             className="input sm"
@@ -620,15 +705,17 @@ export default function FixedExpenses() {
 
       {utilityHistory.length > 0 && (
         <div className="panel">
-          <h3>입력된 월별 공과금 내역</h3>
+          <h3>● ● ● 입력된 월별 전기세 · 관리비 내역</h3>
           <div style={{ overflowX: "auto" }}>
-            <table className="table stack">
+            <table className="table">
               <thead>
                 <tr>
-                  <th style={{ width: "96px" }}>월</th>
-                  <th>메모</th>
-                  <th className="r" style={{ width: "130px" }}>금액</th>
-                  <th style={{ width: "130px", textAlign: "right" }}>관리</th>
+                  <th style={{ width: "92px" }}>월</th>
+                  <th className="r">🏢 가게전기세</th>
+                  <th className="r">🏢 가게관리비</th>
+                  <th className="r">🏠 집전기세</th>
+                  <th className="r">🏠 집관리비</th>
+                  <th style={{ width: "150px", textAlign: "right" }}>관리</th>
                 </tr>
               </thead>
               <tbody>
@@ -636,15 +723,21 @@ export default function FixedExpenses() {
                   <tr key={monthKey}>
                     <td>
                       <strong>{monthKey.replace("-", ".")}</strong>
+                      {val.memo && (
+                        <small className="muted" style={{ display: "block", fontSize: "10.5px", maxWidth: 220 }}>
+                          {val.memo}
+                        </small>
+                      )}
                     </td>
-                    <td className="cell-name muted">{val.memo || "—"}</td>
-                    <td className="r cell-amount">
-                      <strong>{won(val.amount)}</strong>
-                    </td>
+                    {UTILITY_KEYS.map((key) => (
+                      <td key={key} className="r cell-amount">
+                        {Number(val[key] || 0) > 0 ? won(val[key]) : <span className="muted">—</span>}
+                      </td>
+                    ))}
                     <td className="cell-actions" style={{ textAlign: "right" }}>
                       <div style={{ display: "inline-flex", gap: "4px" }}>
-                        <button className="btn sm" type="button" onClick={() => setYm(monthKey)}>
-                          선택
+                        <button className="btn sm" type="button" onClick={() => loadUtilityRow(monthKey, val)}>
+                          불러오기
                         </button>
                         <button
                           className="btn sm danger"
@@ -659,6 +752,10 @@ export default function FixedExpenses() {
                 ))}
               </tbody>
             </table>
+          </div>
+          <div className="muted" style={{ fontSize: "11.5px", marginTop: "8px" }}>
+            가게전기세·가게관리비는 홈·연간정산의 🏢 샵 순이익에서, 집전기세·집관리비는 🏠 최종 순수익에서 차감돼요.
+            아래 순이익 차감 칩에서 항목별로 켜고 끌 수 있어요.
           </div>
         </div>
       )}

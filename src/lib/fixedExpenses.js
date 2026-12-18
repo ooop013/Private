@@ -2,6 +2,7 @@ import { supabase } from "./supabase";
 import { FIXED_EXPENSES_META_KEY, FIXED_EXPENSES_STORAGE_KEY, normalizeState } from "./fixedExpensesCore";
 
 export {
+  DEDUCTION_KEYS,
   DEFAULT_DEDUCTION_PREFS,
   DEFAULT_FIXED_ITEMS,
   DEFAULT_SHOP_RENT_MONTHS,
@@ -10,21 +11,31 @@ export {
   FIXED_EXPENSES_STORAGE_KEY,
   FIXED_STATE_VERSION,
   RENT_RULES_VERSION,
+  UTILITY_CATEGORIES,
+  UTILITY_KEYS,
   applyMonthRange,
   calculateProfitWithDeductions,
+  countActiveDeductions,
   defaultFixedState,
   expandRanges,
+  getDeductionMode,
   getItemMonthAmount,
   getMonthFixedSummary,
   getShopRentForMonth,
+  getUtilityAmounts,
   isHomeRentItem,
   isShopRentItem,
   isYm,
   listMonthOverrides,
   listMonths,
+  migrateLegacyUtility,
   nextMonth,
+  normalizeDeductions,
   normalizeState,
+  normalizeUtilities,
   removeMonthOverride,
+  removeUtilityMonth,
+  setUtilityAmount,
 } from "./fixedExpensesCore";
 
 // 기기(localStorage)에 먼저 저장하고, 로그인한 계정의 user_metadata 로 동기화한다.

@@ -214,7 +214,7 @@ export default function Dashboard({
         <div className="stat-card">
           <div className="label">
             {stat.profitCalc.mode === "shop"
-              ? "🏢 이번 달 샵 순이익 (매출 − 재료비 − 가게세 − 공과금)"
+              ? "🏢 이번 달 샵 순이익 (매출 − 재료비 − 가게세 − 가게 전기·관리비)"
               : stat.profitCalc.mode === "personal"
               ? "🏠 이번 달 최종 순수익 (가게 + 집세·생활비까지 모두 차감)"
               : `순이익 (체크 항목 ${stat.profitCalc.activeCount}개 차감)`}
@@ -259,7 +259,10 @@ export default function Dashboard({
           material: stat.material,
           shopRent: stat.fixedSummary.shopRent,
           otherFixed: stat.fixedSummary.otherFixed,
-          utility: stat.fixedSummary.utility,
+          shopElec: stat.fixedSummary.shopElec,
+          shopMgmt: stat.fixedSummary.shopMgmt,
+          homeElec: stat.fixedSummary.homeElec,
+          homeMgmt: stat.fixedSummary.homeMgmt,
           homeRent: stat.fixedSummary.homeRent,
           living: stat.ledgerExpense,
         }}

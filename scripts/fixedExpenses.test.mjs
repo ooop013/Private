@@ -5,12 +5,15 @@ import {
   DEFAULT_SHOP_RENT_MONTHS,
   applyMonthRange,
   calculateProfitWithDeductions,
+  getDeductionMode,
   getItemMonthAmount,
   getMonthFixedSummary,
   listMonthOverrides,
   listMonths,
   normalizeState,
   removeMonthOverride,
+  removeUtilityMonth,
+  setUtilityAmount,
 } from "../src/lib/fixedExpensesCore.js";
 
 const won = (n) => Math.round(n);
@@ -67,8 +70,17 @@ test("집월세·공과금·항목별 금액이 유지된다", () => {
   assert.equal(s.total, 770000 + 504000 + 36100);
   const jan = getMonthFixedSummary(migrated, "2026-01");
   assert.equal(jan.utility, 116130);
-  assert.equal(jan.utilityMemo, "관리비 50,000 + 전기 66,130");
+  // 예전 한 덩어리 공과금은 가게관리비 50,000 + 가게전기세 66,130으로 나뉜다(합계 그대로).
+  assert.equal(jan.shopMgmt, 50000);
+  assert.equal(jan.shopElec, 66130);
+  assert.equal(jan.shopUtility, 116130);
+  assert.equal(jan.homeElec, 0);
+  assert.equal(jan.utilityMemo, "", "금액만 적힌 메모는 4항목으로 옮겼으니 남기지 않는다");
   assert.equal(jan.total, 990000 + 504000 + 36100 + 116130);
+  const feb = getMonthFixedSummary(migrated, "2026-02");
+  assert.equal(feb.shopMgmt, 45740);
+  assert.equal(feb.shopElec, 0, "바우처 지원으로 제외한 전기는 전기세로 잡지 않는다");
+  assert.equal(feb.utilityMemo, "", "금액만 적힌 메모는 남기지 않는다");
 });
 
 test("예전 달별 예외(shopRentByMonth)가 기간 규칙보다 우선한다", () => {
@@ -168,6 +180,154 @@ test("순이익 차감: 인터넷은 가게세 차감과 함께 빠진다", () =
   assert.equal(calc.totalDeductions, 300000 + 990000 + 36100);
   assert.equal(calc.profit, 3000000 - 1326100);
   assert.equal(calc.dOtherFixed, 36100);
+});
+
+// 2026-12-18 라이브 데이터(실제로 저장돼 있던 8개월 공과금)
+const liveUtilities = {
+  "2026-01": { amount: 116130, memo: "관리비 50,000 + 전기 66,130" },
+  "2026-02": { amount: 45740, memo: "관리비 45,740 (전기 82,320은 바우처 지원으로 제외)" },
+  "2026-03": { amount: 48100, memo: "가게 관리비(이현주) 3월" },
+  "2026-05": { amount: 48900, memo: "가게 관리비(이현주) 5월" },
+  "2026-07": { amount: 48040, memo: "가게 관리비(이현주) 7월" },
+  "2026-08": { amount: 45200, memo: "가게 관리비(이현주) 8월" },
+  "2026-10": { amount: 47460, memo: "가게 관리비(이현주) 10월" },
+  "2026-11": { amount: 49250, memo: "가게 관리비(이현주) 11월" },
+};
+const liveNow = normalizeState({ ...live, v: 3, utilities: liveUtilities });
+
+test("실제 저장돼 있던 8개월 공과금이 한 원도 안 잃고 4항목으로 옮겨진다", () => {
+  let legacyTotal = 0;
+  for (const [ym, value] of Object.entries(liveUtilities)) {
+    const fromLegacy = value.amount;
+    legacyTotal += fromLegacy;
+    const s = getMonthFixedSummary(liveNow, ym);
+    assert.equal(s.utility, fromLegacy, `${ym} 합계 유지`);
+  }
+  const annual = listMonths("2026-01", "2026-12").reduce(
+    (acc, ym) => acc + getMonthFixedSummary(liveNow, ym).utility,
+    0
+  );
+  assert.equal(annual, legacyTotal);
+  assert.equal(getMonthFixedSummary(liveNow, "2026-01").shopElec, 66130);
+  assert.equal(getMonthFixedSummary(liveNow, "2026-01").shopMgmt, 50000);
+  assert.equal(getMonthFixedSummary(liveNow, "2026-02").shopMgmt, 45740);
+  assert.equal(getMonthFixedSummary(liveNow, "2026-02").shopElec, 0);
+  assert.equal(
+    getMonthFixedSummary(liveNow, "2026-02").utilityMemo,
+    "관리비 45,740 (전기 82,320은 바우처 지원으로 제외)",
+    "제외 사유 메모는 남긴다"
+  );
+  for (const ym of ["2026-03", "2026-05", "2026-07", "2026-08", "2026-10", "2026-11"]) {
+    const s = getMonthFixedSummary(liveNow, ym);
+    assert.equal(s.shopMgmt, liveUtilities[ym].amount, `${ym} 가게관리비`);
+    assert.equal(s.shopElec, 0);
+  }
+});
+
+test("월·항목별로 따로 넣고 고치고 지운다 (가게/집 전기세·관리비 4항목)", () => {
+  let state = normalizeState(liveNow);
+  state = setUtilityAmount(state, "2026-02", "homeElec", 21450);
+  state = setUtilityAmount(state, "2026-02", "shopElec", 82320);
+  state = setUtilityAmount(state, "2026-03", "homeElec", 41490);
+  state = setUtilityAmount(state, "2026-03", "shopElec", 61670);
+
+  const feb = getMonthFixedSummary(state, "2026-02");
+  assert.equal(feb.homeElec, 21450);
+  assert.equal(feb.shopElec, 82320);
+  assert.equal(feb.shopMgmt, 45740, "기존 가게관리비는 그대로");
+  assert.equal(feb.shopUtility, 82320 + 45740);
+  assert.equal(feb.homeUtility, 21450);
+  assert.equal(feb.utility, 82320 + 45740 + 21450);
+
+  const mar = getMonthFixedSummary(state, "2026-03");
+  assert.equal(mar.homeElec, 41490);
+  assert.equal(mar.shopElec, 61670);
+  assert.equal(mar.shopMgmt, 48100, "기존 가게관리비는 그대로");
+
+  // 고치기
+  state = setUtilityAmount(state, "2026-03", "homeElec", 50000);
+  assert.equal(getMonthFixedSummary(state, "2026-03").homeElec, 50000);
+  // 한 항목 지우기: 같은 달의 다른 항목은 남는다
+  state = setUtilityAmount(state, "2026-03", "homeElec", 0);
+  const mar2 = getMonthFixedSummary(state, "2026-03");
+  assert.equal(mar2.homeElec, 0);
+  assert.equal(mar2.shopElec, 61670);
+  assert.equal(mar2.shopMgmt, 48100);
+  // 달 통째로 지우기
+  const removed = removeUtilityMonth(state, "2026-03");
+  assert.equal(getMonthFixedSummary(removed, "2026-03").utility, 0);
+  assert.equal(getMonthFixedSummary(removed, "2026-02").utility, 82320 + 45740 + 21450);
+});
+
+test("새 4항목 차감: 샵 순이익은 가게 것만, 최종 순수익은 집 것까지", () => {
+  let state = normalizeState(liveNow);
+  state = setUtilityAmount(state, "2026-02", "homeElec", 21450);
+  state = setUtilityAmount(state, "2026-02", "shopElec", 82320);
+  state = setUtilityAmount(state, "2026-02", "homeMgmt", 30000);
+  const s = getMonthFixedSummary(state, "2026-02");
+
+  const shop = calculateProfitWithDeductions({
+    netRevenue: 3000000,
+    material: 300000,
+    fixedSummary: s,
+    deductions: {
+      material: true, shopRent: true, shopElec: true, shopMgmt: true,
+      homeRent: false, homeElec: false, homeMgmt: false, living: false,
+    },
+  });
+  assert.equal(shop.mode, "shop");
+  assert.equal(shop.dShopElec, 82320);
+  assert.equal(shop.dShopMgmt, 45740);
+  assert.equal(shop.dHomeElec, 0);
+  assert.equal(shop.dHomeMgmt, 0);
+  assert.equal(shop.totalDeductions, 300000 + 990000 + 36100 + 82320 + 45740);
+  assert.equal(shop.profit, 3000000 - shop.totalDeductions);
+
+  const personal = calculateProfitWithDeductions({
+    netRevenue: 3000000,
+    material: 300000,
+    fixedSummary: s,
+    deductions: {
+      material: true, shopRent: true, shopElec: true, shopMgmt: true,
+      homeRent: true, homeElec: true, homeMgmt: true, living: true,
+    },
+    ledgerExpense: 100000,
+  });
+  assert.equal(personal.mode, "personal");
+  assert.equal(personal.dHomeElec, 21450);
+  assert.equal(personal.dHomeMgmt, 30000);
+  assert.equal(
+    personal.totalDeductions,
+    300000 + 990000 + 36100 + 82320 + 45740 + 504000 + 21450 + 30000 + 100000
+  );
+
+  // 가게전기세만 끄기 → 샵 순이익에서도 빠지고 custom 모드
+  const offShopElec = calculateProfitWithDeductions({
+    netRevenue: 3000000,
+    material: 300000,
+    fixedSummary: s,
+    deductions: {
+      material: true, shopRent: true, shopElec: false, shopMgmt: true,
+      homeRent: false, homeElec: false, homeMgmt: false, living: false,
+    },
+  });
+  assert.equal(offShopElec.mode, "custom");
+  assert.equal(offShopElec.dShopElec, 0);
+  assert.equal(offShopElec.totalDeductions, 300000 + 990000 + 36100 + 45740);
+  assert.equal(getDeductionMode({ material: true, shopRent: true, utility: true }), "shop");
+});
+
+test("예전 단일 공과금 토글은 가게전기세·가게관리비 토글로 옮겨진다", () => {
+  const old = normalizeState({
+    ...liveNow,
+    deductions: { material: true, shopRent: true, utility: true, homeRent: false, living: false },
+  });
+  assert.equal(old.deductions.shopElec, true);
+  assert.equal(old.deductions.shopMgmt, true);
+  assert.equal(old.deductions.homeElec, false);
+  assert.equal(old.deductions.homeMgmt, false);
+  assert.equal(old.deductions.utility, undefined, "예전 토글은 남기지 않는다");
+  assert.equal(getDeductionMode(old.deductions), "shop");
 });
 
 test("저장 데이터가 user_metadata 16KB 한도 안에 들어간다", () => {
