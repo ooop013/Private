@@ -309,7 +309,7 @@ export default function FixedExpenses() {
       </div>
 
       <div className="panel" ref={utilFormRef}>
-        <h3>● ● ● {ym.replace("-", ".")} 전기세 · 관리비 입력</h3>
+        <h3>{ym.replace("-", ".")} 전기세 · 관리비 입력</h3>
         <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
           <select
             className="input"
@@ -383,7 +383,7 @@ export default function FixedExpenses() {
       </div>
 
       <div className="panel">
-        <h3>● ● ● 매달 고정 지출 항목</h3>
+        <h3>매달 고정 지출 항목</h3>
         <div style={{ overflowX: "auto" }}>
           <table className="table stack">
             <thead>
@@ -544,7 +544,7 @@ export default function FixedExpenses() {
       </div>
 
       <div className="panel" ref={formRef}>
-        <h3>● ● ● 달별 금액 (그 달만 다른 금액)</h3>
+        <h3>달별 금액 (그 달만 다른 금액)</h3>
         <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
           <select
             className="input sm"
@@ -705,7 +705,7 @@ export default function FixedExpenses() {
 
       {utilityHistory.length > 0 && (
         <div className="panel">
-          <h3>● ● ● 입력된 월별 전기세 · 관리비 내역</h3>
+          <h3>입력된 월별 전기세 · 관리비 내역</h3>
           <div style={{ overflowX: "auto" }}>
             <table className="table">
               <thead>
